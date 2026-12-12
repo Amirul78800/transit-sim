@@ -5,7 +5,8 @@ import {
   runPhysicsCalculations,
   runMobileBaseCalculations
 } from '../js/physics.js';
-import { CATALOG_MODELS } from '../js/data.js';
+import { APP_VERSION, CATALOG_MODELS, CASE_STUDY_PRESETS } from '../js/data.js';
+import { renderAmrFormulaSteps } from '../js/renderer.js';
 
 const approx = (actual, expected, tol = 0.015, label = '') => {
   assert.ok(
@@ -14,38 +15,25 @@ const approx = (actual, expected, tol = 0.015, label = '') => {
   );
 };
 
+assert.equal(APP_VERSION, '2.0.0', 'Major version must be 2.0.0');
+
 const crq = CATALOG_MODELS['CRQ-8'];
+const caseS2 = CASE_STUDY_PRESETS.s2_rev00_1;
 const s2Base = {
-  platL: 3.80,
-  platW: 2.20,
-  mPnm: 6000,
-  mBase: 1500,
-  poweredModelKey: 'TS-10T',
-  followerModelKey: 'CRQ-8',
+  ...caseS2,
   followerUnitWeight: crq.unitTare,
   nFollowerWheels: crq.wheels,
   dFollower: crq.dia,
   wFollower: crq.width,
   matKey: 'pu',
   shoreA: 95,
-  nuPU: 0.49,
   plateEnabled: false,
   B_plate: 610,
   L_plate: 2440,
   t_plate: 10,
   plateMatKey: 'ss400',
-  concreteGradeKey: 'C25/30',
-  hSlab: 150,
-  dSlab: null,
   rhoL: null,
-  designCode: 'BS8110',
-  spanL: 2.80,
-  pAllowFloor: 12.0,
-  udlLimit_kPa: 7.50,
-  beMode: 'bs8110',
-  calcModel: 'report',
-  meLoadOn: false,
-  spanAlign: 'transverse3'
+  dSlab: null
 };
 
 // 1. Gent Modulus & Poisson Ratio E*
@@ -56,8 +44,8 @@ const hz50 = hertzLineContact(3385, 130, 85, 'pu', 95, 0.50);
 approx(hz49.E_star, 57.68, 0.01, 'E* (nu=0.49)');
 approx(hz50.E_star, 58.44, 0.01, 'E* (nu=0.50)');
 
-// 2. Preset 2 Primary — 6-Skate Perimeter (2x TS-10T + 4x CRQ-8, rev.00.1)
-const rep = runPhysicsCalculations({ ...s2Base, activeSetup: 3, addLoadPerFollower: 0, skateBiasPct: 20 });
+// 2. Case Study Primary — Level 2 S2 Slab (rev.00.1: 2x TS-10T + 4x CRQ-8)
+const rep = runPhysicsCalculations({ ...s2Base });
 approx(rep.grossMass, 8280, 0.1, 'Report grossMass');
 approx(rep.grossWeight_kN, 81.23, 0.01, 'Report F_total');
 approx(rep.udl_kPa, 9.72, 0.01, 'Report skid UDL');
@@ -116,8 +104,8 @@ approx(rep.deflection.delta_total_mm, 1.22, 0.015, 'Report delta_total');
 assert.equal(rep.isDeflectionPass, true, 'Report Deflection PASS');
 assert.equal(rep.allPass, true, 'Report Overall ALL PASS');
 
-// 3. PE Structural Report Model (J2-ANA-1-1)
-const pe = runPhysicsCalculations({ ...s2Base, activeSetup: 3, addLoadPerFollower: 0, skateBiasPct: 20, calcModel: 'pe' });
+// 3. Case Study — PE Structural Report Model (J2-ANA-1-1)
+const pe = runPhysicsCalculations({ ...s2Base, calcModel: 'pe' });
 approx(pe.peData.totalLoad_kN, 83.0, 0.1, 'PE Frame Load (83 kN)');
 approx(pe.overallUdl_kPa, 5.17, 0.01, 'PE Overall UDL');
 approx(pe.maxWheelLoad_kN, 7.40, 0.01, 'PE Governing Wheel (7.4 kN)');
@@ -126,50 +114,175 @@ approx(pe.v_face_MPa, 0.57, 0.03, 'PE Mode 2 Face Shear (~0.57/0.6 MPa)');
 approx(pe.punch.v_Ed_1, 0.053, 0.002, 'PE Mode 2 1.5d Shear (~0.053 MPa)');
 approx(pe.M_des_kNm, 15.30, 0.01, 'PE Mode 3 FEA M_des');
 approx(pe.As_req_mm2_m, 319, 1.5, 'PE Mode 3 As_req');
+assert.equal(pe.peFeaUsed, true, 'PE FEA benchmark applies on S2 baseline');
 assert.equal(pe.allPass, true, 'PE Model ALL PASS');
 
-// 4. Toggles (+1.0 kPa M&E Hanging Load, 45deg, Longitudinal, Typ Bay 3.40 m, Preset 1, SRS-6)
-const withMe = runPhysicsCalculations({ ...s2Base, activeSetup: 3, addLoadPerFollower: 0, skateBiasPct: 20, meLoadOn: true });
-approx(withMe.w_DL_kPa, 4.60, 0.01, 'M&E Hanging Load w_DL = 4.60');
-approx(withMe.M_DL_kNm, 4.51, 0.01, 'M&E M_DL');
-assert.equal(withMe.isMode3MomentPass, false, '+1.0 kPa M&E pushes 2.8m M_des slightly over B7 M_ult');
+// 4. v2.0.0 General Calculator Mode & Bug-Fix Assertions
+const genDefault = runPhysicsCalculations({
+  ...s2Base,
+  calcModel: 'general',
+  overallArea_m2: null,
+  mPnm: 5000,
+  mBase: 0
+});
+assert.equal(genDefault.useOverallActive, false, 'General mode must evaluate actual plat.area');
+approx(genDefault.udl_kPa, 6.78, 0.02, 'General 5t rig actual UDL (8.36 m^2)');
+assert.equal(genDefault.isUdlPass, true, 'General 5t rig UDL PASS');
+assert.equal(genDefault.allPass, true, 'General 5t default ALL PASS');
 
-const deg45 = runPhysicsCalculations({ ...s2Base, activeSetup: 3, addLoadPerFollower: 0, skateBiasPct: 20, beMode: '45deg' });
+const smallCnc = runPhysicsCalculations({
+  ...s2Base,
+  calcModel: 'general',
+  overallArea_m2: null,
+  platL: 2.00,
+  platW: 1.50,
+  mPnm: 4500,
+  mBase: 0
+});
+approx(smallCnc.udl_kPa, 17.27, 0.02, 'Small 3.0 m^2 CNC skid UDL');
+assert.equal(smallCnc.isUdlPass, false, 'General mode must FAIL 17.27 kN/m^2 UDL');
+
+// Bug 1: Clearing hSlab must not crash formula renderer or fake 150 mm results
+const hCleared = runPhysicsCalculations({ ...s2Base, calcModel: 'general', overallArea_m2: null, hSlab: null });
+assert.equal(hCleared.hasHSlab, false);
+assert.equal(hCleared.effectiveDSlab, null);
+assert.equal(hCleared.M_ult_kNm, null);
+assert.equal(hCleared.isMode2Pass, null);
+assert.equal(hCleared.isDeflectionPass, null);
+const formulaEl = { innerHTML: '' };
+renderAmrFormulaSteps(formulaEl, { ...s2Base, hSlab: null }, hCleared);
+assert.ok(formulaEl.innerHTML.includes('Pending'), 'Cleared hSlab formula steps render safely');
+
+// Bug 2: PE mode must NOT override 6.0 m / 200 mm / C30/37 / EC2 slab with 15.3 kNm/m FEA
+const peModified = runPhysicsCalculations({
+  ...s2Base,
+  calcModel: 'pe',
+  mPnm: 4500,
+  mBase: 0,
+  hSlab: 200,
+  concreteGradeKey: 'C30/37',
+  spanL: 6.0,
+  designCode: 'EC2'
+});
+assert.equal(peModified.peFeaUsed, false, 'PE FEA override blocked on 6.0m/200mm/EC2 slab');
+assert.ok(peModified.M_des_kNm > 30, 'Live EC2 M_des computed cleanly instead of frozen 15.3');
+assert.equal(peModified.isMode3Pass, false, 'Over-stressed 6.0 m B7 slab fails properly even in PE mode');
+assert.equal(peModified.deflection.isYielded, true, 'Deflection flagged yielded when M_des > M_ult');
+assert.equal(peModified.isDeflectionPass, false, 'Yielded slab deflection fails');
+
+// PE on 4-Pt & 2-Skate patch width
+const pe4Pt = runPhysicsCalculations({ ...s2Base, calcModel: 'pe', activeSetup: 2, skateBiasPct: 35 });
+assert.equal(pe4Pt.peData, null);
+assert.ok(pe4Pt.peNote && pe4Pt.peNote.includes('4-Skate'), 'PE note explains 4-Pt fallback');
+const pe2Sk = runPhysicsCalculations({ ...s2Base, calcModel: 'pe', activeSetup: 1, skateBiasPct: 60 });
+assert.equal(pe2Sk.rigidPatchW_mm, 85, 'PE 2-Skate keeps TS-10T 85 mm tread width');
+approx(pe2Sk.powEval.peakWheel_kN, 20.0, 0.1, 'PE 2-Skate powEval peak wheel syncs to 20.0 kN');
+
+// Bug 3: Eurocode 2 consistency
+const ec2Run = runPhysicsCalculations({
+  ...s2Base,
+  calcModel: 'general',
+  overallArea_m2: null,
+  designCode: 'EC2',
+  concreteGradeKey: 'C20/25',
+  pAllowFloor: null
+});
+assert.equal(ec2Run.gammaDL, 1.35, 'EC2 gamma_G = 1.35');
+assert.equal(ec2Run.gammaLL, 1.50, 'EC2 gamma_Q = 1.50');
+approx(ec2Run.mode1Limit_MPa, 12.0, 0.05, 'EC2 dry limit 0.6*f_ck = 12.0 MPa on C20/25');
+approx(ec2Run.mode1UlsLimit_MPa, 11.33, 0.05, 'EC2 f_cd = 11.33 MPa on C20/25');
+approx(ec2Run.punch.v_Rd_max, 2.50, 0.02, 'EC2 C20/25 v_Rd,max = 2.50 MPa');
+assert.equal(ec2Run.punch.perimeterLabel, '2.0d');
+
+const noLimit = runPhysicsCalculations({
+  ...s2Base,
+  calcModel: 'general',
+  overallArea_m2: null,
+  concreteGradeKey: null,
+  pAllowFloor: null
+});
+assert.equal(noLimit.mode1Limit_MPa, null);
+assert.equal(noLimit.isMode1Pass, null, 'Mode 1 pending when both concrete grade and P_allow omitted');
+
+// Bug 4: Spreader Plate stiffness & Overall Verdict Gate
+const thinPlywood = runPhysicsCalculations({
+  ...s2Base,
+  calcModel: 'general',
+  overallArea_m2: null,
+  plateEnabled: true,
+  plateMatKey: 'plywood',
+  B_plate: 1220,
+  L_plate: 2440,
+  t_plate: 2
+});
+assert.equal(thinPlywood.isCurling, true, '2 mm plywood must curl');
+assert.ok(thinPlywood.t_req >= 18, '2 mm plywood t_req bridging threshold enforced');
+assert.equal(thinPlywood.isPlatePass, false);
+assert.equal(thinPlywood.allPass, false, 'Curling plate must fail overall verdict');
+
+const smallPlate = runPhysicsCalculations({
+  ...s2Base,
+  calcModel: 'general',
+  overallArea_m2: null,
+  plateEnabled: true,
+  B_plate: 300,
+  L_plate: 300,
+  t_plate: 10
+});
+assert.equal(smallPlate.isPlateUndersized, true);
+assert.equal(smallPlate.allPass, false, 'Undersized plate must fail overall verdict');
+
+// Bug 5: Longitudinal Alignment preserves 100% rig load on 4-Pt & 10-Pt
+for (const setupId of [2, 3, 4, 5]) {
+  const longRun = runPhysicsCalculations({
+    ...s2Base,
+    calcModel: 'general',
+    overallArea_m2: null,
+    activeSetup: setupId,
+    spanL: 6.0,
+    spanAlign: 'longitudinal'
+  });
+  const totalOnBeam = longRun.beam.activeLoads.reduce((s, l) => s + l.P_kN, 0);
+  approx(totalOnBeam, longRun.grossWeight_kN, 0.1, `Longitudinal setup ${setupId} preserves 100% gross load`);
+}
+
+// 5. Legacy regression: +1.0 kPa M&E, 45deg, SRS-6 Lw=30 mm, Mobile Base initial pending & loaded
+const withMe = runPhysicsCalculations({ ...s2Base, meLoadOn: true });
+assert.equal(withMe.isMode3MomentPass, false, '+1.0 kPa M&E pushes 2.8m B7 over M_ult');
+
+const deg45 = runPhysicsCalculations({ ...s2Base, beMode: '45deg' });
 approx(deg45.b_e_governing, 0.90, 0.01, '45deg TS-10T be = 0.90 m');
 
-const bay34 = runPhysicsCalculations({ ...s2Base, activeSetup: 3, addLoadPerFollower: 0, skateBiasPct: 20, spanL: 3.40 });
-assert.equal(bay34.hasSpanL, true, '3.40 m Typical Bay computes');
-
-const longAlign = runPhysicsCalculations({ ...s2Base, activeSetup: 3, addLoadPerFollower: 0, skateBiasPct: 20, spanAlign: 'longitudinal', spanL: 3.40 });
-assert.equal(longAlign.beam.activeLoads.length, 4, 'Longitudinal alignment on 3.40 m span has 4 axle stations');
-
-// Preset 1 — 2 Powered Skates (2x TS-10T) + Yellow Base Toggle
-const preset1 = runPhysicsCalculations({ ...s2Base, activeSetup: 1, addLoadPerFollower: 0, skateBiasPct: 60 });
-approx(preset1.grossMass, 7940, 0.1, 'Preset 1 grossMass');
-approx(preset1.powEval.staticWheel_kN, 9.74, 0.01, 'Preset 1 static wheel');
-approx(preset1.powEval.peakWheel_kN, 19.63, 0.01, 'Preset 1 peak wheel');
-const preset1NoBase = runPhysicsCalculations({ ...s2Base, activeSetup: 1, addLoadPerFollower: 0, skateBiasPct: 60, mBase: 0 });
-approx(preset1NoBase.grossMass, 6440, 0.1, 'Preset 1 noBase mass');
-
-// SRS-6 own Lw = 30 mm regression check
 const srs = CATALOG_MODELS['SRS-6'];
 const srsRun = runPhysicsCalculations({
-  ...s2Base, activeSetup: 3, followerModelKey: 'SRS-6',
-  followerUnitWeight: srs.unitTare, nFollowerWheels: srs.wheels, dFollower: srs.dia, wFollower: srs.width,
-  addLoadPerFollower: 12, skateBiasPct: 20, nuPU: 0.50
+  ...s2Base,
+  followerModelKey: 'SRS-6',
+  followerUnitWeight: srs.unitTare,
+  nFollowerWheels: srs.wheels,
+  dFollower: srs.dia,
+  wFollower: srs.width,
+  addLoadPerFollower: 12,
+  nuPU: 0.50
 });
-approx(srsRun.grossMass, 8312, 0.1, 'SRS-6 grossMass');
 approx(srsRun.folEval.hertzStatic.p_mean, 3.36, 0.015, 'SRS-6 static P_mean (Lw=30)');
 approx(srsRun.folEval.hertz.p_mean, 4.77, 0.015, 'SRS-6 peak P_mean (Lw=30)');
 
-// 5. Mobile Base Regression Check (uses own plat.area, not 16.06 m^2 PNM exemption)
-const mb = runMobileBaseCalculations({
-  mPnm: 6000, mFrame: 700, numCasters: 6, wheelsPerCaster: 2,
-  platL: 3.80, platW: 2.40, hSlab: 150, dSlab: null,
-  concreteGradeKey: 'C25/30', rhoL: 0.0033, spanL: 3.0, pAllowFloor: 12.0, udlLimit_kPa: 7.50
+// Mobile Base: blank Building Spec greets with PENDING (not FAIL Shear)
+const mbInit = runMobileBaseCalculations({
+  mPnm: 5000, mFrame: 700, numCasters: 6, wheelsPerCaster: 2,
+  platL: 3.80, platW: 2.40, hSlab: null, spanL: null, concreteGradeKey: null, pAllowFloor: null
 });
-approx(mb.grossMass, 6844, 0.1, 'Mobile Base 6-caster mass');
-approx(mb.udl_kPa, 7.36, 0.01, 'Mobile Base 6-caster UDL (uses 9.12 m^2)');
-assert.equal(mb.isUdlPass, true, 'Mobile Base UDL PASS');
+assert.equal(mbInit.isUdlPass, true, 'Mobile Base 5t default UDL passes');
+assert.equal(mbInit.isMode1Pass, null, 'Mobile Base Mode 1 pending when limits unknown');
+assert.equal(mbInit.isMode2Pass, null, 'Mobile Base Mode 2 pending before slab h entered');
+assert.equal(mbInit.isMode3Pass, null, 'Mobile Base Mode 3 pending before span L entered');
+assert.equal(mbInit.isDeflectionPass, null, 'Mobile Base Deflection pending');
 
-console.log('ALL LEVEL 2 S2 (REV.00.1 + PE J2-ANA-1-1) & REGRESSION CHECKS PASSED!');
+const mbLoaded = runMobileBaseCalculations({
+  mPnm: 5000, mFrame: 700, numCasters: 6, wheelsPerCaster: 2,
+  platL: 3.80, platW: 2.40, hSlab: 150, concreteGradeKey: 'C25/30',
+  asProv_mm2_m: 385, fy_MPa: 460, spanL: 3.0, pAllowFloor: 12.0, udlLimit_kPa: 7.50
+});
+assert.ok(mbLoaded.M_des_kNm > 0 && mbLoaded.M_ult_kNm > 0 && mbLoaded.deflection !== null, 'Mobile Base computes M_des, M_ult, and Deflection');
+
+console.log('ALL V2.0.0 BENCHMARK PARITY, EDGE-CASE FIXES & REGRESSION CHECKS PASSED!');

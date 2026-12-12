@@ -33,6 +33,7 @@
     "@context": "https://schema.org",
     "@type": "WebApplication",
     "name": "Floor Loading Assessment — AMR / Powered Skates",
+    "softwareVersion": "2.0.0",
     "url": "https://loadskatesim.amirulazhj.tech/amr/",
     "applicationCategory": "EngineeringApplication",
     "operatingSystem": "Web",
@@ -43,25 +44,27 @@
   }
   </script>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230284c7'/><text y='.9em' font-size='70' x='15'>⚙️</text></svg>">
-  <link rel="stylesheet" href="/style.css?v=12">
+  <link rel="stylesheet" href="/style.css?v=20">
 </head>
 <body>
 
 <header class="header">
   <div>
-    <h1>Floor Loading Assessment (AMR / Skate)</h1>
-    <p id="lblHeaderSub">Level 2 S2 Slab (h = 150 mm, fcu = 30 MPa) · Rating: 7.50 kN/m²</p>
+    <h1>Floor Loading Assessment (Machine Skates / AMR) <span class="footer-badge" style="vertical-align:middle; margin-left:6px;">v2.0.0</span></h1>
+    <p id="lblHeaderSub">Floor Rating: 7.50 kN/m² (0.76 t/m²) · BS 8110-1</p>
   </div>
   <div class="header-actions">
     <nav class="nav-pills" aria-label="Setup Selector">
       <a class="nav-pill" href="/">Home</a>
-      <a class="nav-pill active" href="/amr/">AMR / Skate</a>
+      <a class="nav-pill active" href="/amr/">Skates / AMR</a>
       <a class="nav-pill" href="/mobile_base/">Mobile Base</a>
     </nav>
     <button id="btnThemeToggle" class="btn-theme-toggle" type="button" aria-label="Toggle Light / Dark Mode">☀️ Light Mode</button>
     <button onclick="window.print()" class="btn-action" aria-label="Export PDF">🖨️ Export PDF</button>
   </div>
 </header>
+
+<div id="printConfigSummary" class="print-only-summary"></div>
 
 <main class="app-container">
   <!-- LEFT: CONTROLS -->
@@ -70,27 +73,29 @@
     <!-- 1. RIGGING SETUP -->
     <div class="panel">
       <div class="panel-title">
-        <span>1. Equipment Presets</span>
-        <span style="font-size:10px; color:var(--accent);" id="lblSetupSummary">Preset 2: 6-Skate</span>
+        <span>1. Skate Rig &amp; Mode</span>
+        <span style="font-size:10px; color:var(--accent);" id="lblSetupSummary">6-Skate Perimeter</span>
       </div>
       <div class="setup-toggle" role="tablist" aria-label="Rigging Configuration">
-        <button class="setup-btn" id="btnSetup1" role="tab" aria-selected="false" title="Preset 1: 2× TS-10T">2-Skate</button>
-        <button class="setup-btn" id="btnSetup2" role="tab" aria-selected="false">4-Pt</button>
-        <button class="setup-btn active" id="btnSetup3" role="tab" aria-selected="true" title="Preset 2: 2× TS-10T + 4× CRQ-8 (rev.00.1)">6-Skate</button>
-        <button class="setup-btn" id="btnSetup4" role="tab" aria-selected="false">8-Pt</button>
-        <button class="setup-btn" id="btnSetup5" role="tab" aria-selected="false">10-Pt</button>
+        <button class="setup-btn" id="btnSetup1" role="tab" aria-selected="false" title="2 Powered Skates only">2-Skate</button>
+        <button class="setup-btn" id="btnSetup2" role="tab" aria-selected="false" title="2 Powered + 2 Passive">4-Pt</button>
+        <button class="setup-btn active" id="btnSetup3" role="tab" aria-selected="true" title="2 Powered + 4 Passive Perimeter">6-Skate</button>
+        <button class="setup-btn" id="btnSetup4" role="tab" aria-selected="false" title="2 Powered + 6 Passive">8-Pt</button>
+        <button class="setup-btn" id="btnSetup5" role="tab" aria-selected="false" title="2 Powered + 8 Passive">10-Pt</button>
       </div>
 
       <div class="form-group" style="margin-top:10px;">
-        <span class="label-wrap">Engineering Model Basis</span>
-        <div class="btn-group" id="btnGroupCalcModel" role="group" aria-label="Calculation Basis">
-          <button class="btn-preset active" data-model="report">Report rev.00.1</button>
-          <button class="btn-preset" data-model="pe">PE J2-ANA-1-1</button>
+        <span class="label-wrap" title="Use General Calculator for your own floor & equipment, or load a verified Pentamaster reference benchmark.">Assessment Mode / Reference Case Study</span>
+        <div class="btn-group" id="btnGroupCalcModel" role="group" aria-label="Assessment Mode">
+          <button class="btn-preset active" data-model="general">General Calculator</button>
+          <button class="btn-preset" data-model="s2_rev00_1" title="Loads Pentamaster Level 2 S2 Slab rev.00.1 case study">S2 rev.00.1</button>
+          <button class="btn-preset" data-model="s2_pe_j2" title="Loads PE Report J2-ANA-1-1 reference benchmark">PE J2-ANA-1-1</button>
         </div>
+        <div id="lblCalcModeHint" class="mode-hint-box">General Calculator Mode (v2.0.0): Evaluates your actual platform area, editable slab/rebar specs, and full fork-cluster shear.</div>
       </div>
 
       <div class="form-group" style="margin-top:10px;">
-        <span class="label-wrap">Skid / Base Platform (L × W, m)</span>
+        <span class="label-wrap">Load Platform Footprint (L × W, m)</span>
         <div class="input-row-2">
           <div>
             <input type="number" id="inputPlatL" min="1.0" max="10.0" step="0.1" value="3.80" aria-label="Base Length (m)">
@@ -107,16 +112,21 @@
       </div>
 
       <div class="form-group">
-        <label class="label-wrap" for="selectPoweredModel">Powered Units (2×)</label>
+        <label class="label-wrap" for="inputOverallArea" title="Optional: if facility beams/columns permit a larger clear exclusion zone around the skid, enter it here; otherwise UDL uses Platform L × W.">Clear Exclusion Bay Area (m² — optional)</label>
+        <input type="number" id="inputOverallArea" min="1.0" max="100.0" step="0.1" value="" placeholder="Leave blank to use L × W">
+      </div>
+
+      <div class="form-group">
+        <label class="label-wrap" for="selectPoweredModel">Drive / Lead Skates (2×)</label>
         <select id="selectPoweredModel">
-          <option value="TS-10T" selected>TS-10T (4w, 220 kg ea, R=65, Lw=85)</option>
-          <option value="TC-30T">TC 30Ton (8w, 385 kg ea)</option>
+          <option value="TS-10T" selected>TS-10T (4w, 220 kg ea, Ø130×85)</option>
+          <option value="TC-30T">TC 30Ton (8w, 385 kg ea, Ø140×85)</option>
         </select>
       </div>
 
       <div class="form-group" id="biasGroup">
         <div class="label-wrap">
-          <label for="inputSkateBias">Worst-Skate Load Bias</label>
+          <label for="inputSkateBias">Heaviest-Skate Load Share</label>
           <span class="val" id="lblSkateBias">20%</span>
         </div>
         <input type="range" id="inputSkateBias" min="10" max="60" step="1" value="20">
@@ -135,12 +145,12 @@
         <label class="label-wrap" for="selectFollowerModel">Follower Model</label>
         <select id="selectFollowerModel">
           <optgroup label="GST Series">
-            <option value="GST-8">GST-8 (6w, 28 kg)</option>
-            <option value="GST-12">GST-12 (8w, 38 kg)</option>
+            <option value="GST-8">GST-8 (6w, 28 kg, Ø80×70)</option>
+            <option value="GST-12">GST-12 (8w, 38 kg, Ø80×70)</option>
           </optgroup>
           <optgroup label="SRS Series">
-            <option value="SRS-6">SRS-6 (8w coax, 81 kg, R=57.5, Lw=30)</option>
-            <option value="SRS-10">SRS-10 (4w, 95 kg)</option>
+            <option value="SRS-6">SRS-6 (8w coax, 81 kg, Ø115×30)</option>
+            <option value="SRS-10">SRS-10 (4w, 95 kg, Ø115×75)</option>
           </optgroup>
           <optgroup label="CRQ Series">
             <option value="CRQ-8" selected>CRQ-8 12T (8w coax, 85 kg, Ø115×60)</option>
@@ -176,11 +186,13 @@
         </select>
       </div>
       <div class="form-group" id="shoreAGroup">
-        <div class="label-wrap"><label for="inputShoreA">PU Shore A / Poisson ν</label><span class="val" id="lblShoreA">95 A · ν=0.49</span></div>
+        <div class="label-wrap" title="Shore A hardness & Poisson's ratio ν determine contact stiffness E* (MPa) in Hertzian compression.">
+          <label for="inputShoreA">PU Shore A / Poisson ν (E* MPa)</label><span class="val" id="lblShoreA">95 A · ν=0.49</span>
+        </div>
         <input type="range" id="inputShoreA" min="80" max="98" step="1" value="95">
         <div class="btn-group" id="btnGroupNu" role="group" aria-label="PU Poisson Ratio">
-          <button class="btn-preset active" data-nu="0.49">ν = 0.49 (57.68)</button>
-          <button class="btn-preset" data-nu="0.50">ν = 0.50 (58.44)</button>
+          <button class="btn-preset active" data-nu="0.49">ν=0.49 (57.7 MPa)</button>
+          <button class="btn-preset" data-nu="0.50">ν=0.50 (58.4 MPa)</button>
         </div>
       </div>
     </div>
@@ -188,46 +200,46 @@
     <!-- 3. SYSTEM MASS -->
     <div class="panel">
       <div class="panel-title">
-        <span>3. System Mass</span>
-        <label style="display:flex; align-items:center; gap:5px; cursor:pointer; text-transform:none; font-size:11px;">
-          <input type="checkbox" id="checkBaseEnable" checked style="accent-color:var(--accent); cursor:pointer;">
-          <strong style="color:var(--text-primary);">1,500 kg Base</strong>
+        <span>3. Equipment &amp; Hardware Mass</span>
+        <label style="display:flex; align-items:center; gap:5px; cursor:pointer; text-transform:none; font-size:11px;" title="Check if the machine sits on an extra transport skid / base frame adding dead weight.">
+          <input type="checkbox" id="checkBaseEnable" style="accent-color:var(--accent); cursor:pointer;">
+          <strong style="color:var(--text-primary);">Add Skid Mass</strong>
         </label>
       </div>
       <div class="form-group">
-        <div class="label-wrap"><label for="inputPnmMass">PNM Payload</label><span class="val" id="lblPnmMass">6,000 kg</span></div>
-        <input type="range" id="inputPnmMass" min="3000" max="10000" step="250" value="6000">
+        <div class="label-wrap"><label for="inputPnmMass">Equipment / Cargo Weight</label><span class="val" id="lblPnmMass">5,000 kg</span></div>
+        <input type="range" id="inputPnmMass" min="500" max="15000" step="100" value="5000">
       </div>
       <div class="form-group">
-        <div class="label-wrap"><label for="inputBaseMass">Yellow Base / Skid</label><span class="val" id="lblBaseMass">1,500 kg</span></div>
-        <input type="range" id="inputBaseMass" min="0" max="3000" step="100" value="1500">
+        <div class="label-wrap"><label for="inputBaseMass">Transport Skid / Subframe</label><span class="val" id="lblBaseMass">0 kg</span></div>
+        <input type="range" id="inputBaseMass" min="0" max="3000" step="50" value="0">
       </div>
       <div class="form-group">
-        <div class="label-wrap"><label for="inputAddLoad">RHS Riser + PU Pad (per follower)</label><span class="val" id="lblAddLoad">0 kg/ea</span></div>
-        <input type="range" id="inputAddLoad" min="0" max="100" step="1" value="0">
+        <div class="label-wrap" title="Weight of top steel box-section risers & rubber leveling pads mounted between skate and load."><label for="inputAddLoad">Steel Spacer + Top Pad (per follower)</label><span class="val" id="lblAddLoad">0 kg/ea</span></div>
+        <input type="range" id="inputAddLoad" min="0" max="50" step="1" value="0">
       </div>
 
       <div class="sub-box sub-box-highlight">
         <div class="sub-box-row">
-          <span>Skate Weight (2× Powered):</span>
+          <span>Drive Skates (2× Powered):</span>
           <strong id="lblPoweredWeightSum">440 kg</strong>
         </div>
         <div class="sub-box-row">
-          <span>Follower Weight:</span>
+          <span>Follower Skates:</span>
           <strong id="lblFollowerWeightSum">85 kg/ea · 340 kg</strong>
         </div>
         <div class="sub-box-row">
-          <span>Additional Load:</span>
+          <span>Spacer / Hardware:</span>
           <strong id="lblAddLoadSum">0 kg/ea · 0 kg</strong>
         </div>
         <div class="sub-box-divider">
           <div class="sub-box-row">
             <span>Gross Total:</span>
-            <strong id="lblTotalGrossMass">8,280 kg</strong>
+            <strong id="lblTotalGrossMass">5,780 kg</strong>
           </div>
           <div class="sub-box-row">
             <span>Gravity Weight:</span>
-            <strong id="lblTotalGrossWeight" class="val-accent">81.23 kN</strong>
+            <strong id="lblTotalGrossWeight" class="val-accent">56.70 kN</strong>
           </div>
         </div>
       </div>
@@ -236,7 +248,7 @@
     <!-- 4. SPREADER PLATES -->
     <div class="panel">
       <div class="panel-title">
-        <span>4. Spreader Plates</span>
+        <span>4. Spreader Plates (Optional)</span>
         <label style="display:flex; align-items:center; gap:6px; cursor:pointer; text-transform:none; font-size:11px;">
           <input type="checkbox" id="checkPlateEnable" style="accent-color:var(--accent); cursor:pointer;">
           <strong style="color:var(--text-primary);">Enable</strong>
@@ -249,21 +261,21 @@
           <select id="selectPlateSteel">
             <option value="ss400" selected>SS400 / S275JR Mild Steel (fy 275 MPa)</option>
             <option value="s355">S355J2 / A572-50 High-Strength Steel (fy 355 MPa)</option>
-            <option value="strenx700">Strenx 700 Structural Steel (fy 700 MPa)</option>
-            <option value="hardox450">Hardox 450 Abrasion-Resistant Steel (fy 1,200 MPa)</option>
-            <option value="al6061">Aluminum 6061-T6 Alloy (fy 276 MPa)</option>
-            <option value="al7075">Aluminum 7075-T6 Aerospace Alloy (fy 505 MPa)</option>
+            <option value="plywood">Phenolic Birch Plywood / Timber Mat (fy 35 MPa)</option>
+            <option value="uhmwpe">UHMWPE Cribbing Pad (fy 25 MPa)</option>
+            <option value="al6061">Aluminum 6061-T6 Plate (fy 276 MPa)</option>
+            <option value="strenx700">Strenx 700 High-Yield Steel (fy 700 MPa)</option>
+            <option value="hardox450">Hardox 450 Wear Plate (fy 1,200 MPa)</option>
+            <option value="al7075">Aluminum 7075-T6 Alloy (fy 505 MPa)</option>
             <option value="cfrp">Carbon Fiber Composite CFRP (fy 600 MPa)</option>
-            <option value="g10">G10 / FR-4 Fiberglass Epoxy (fy 340 MPa)</option>
-            <option value="uhmwpe">UHMWPE Polymer Sheet (fy 25 MPa)</option>
-            <option value="plywood">Phenolic Birch Plywood (fy 35 MPa)</option>
+            <option value="g10">G10 / FR-4 Composite (fy 340 MPa)</option>
           </select>
         </div>
 
         <div class="form-group">
-          <span class="label-wrap">Sheet Preset</span>
+          <span class="label-wrap">Sheet / Runner Preset</span>
           <div class="btn-group" id="btnGroupPlates" style="flex-wrap: wrap;">
-            <button class="btn-preset" data-w="300" data-l="300">300×300</button>
+            <button class="btn-preset" data-w="750" data-l="1500">750×1500</button>
             <button class="btn-preset active" data-w="610" data-l="2440">610×2440</button>
             <button class="btn-preset" data-w="1220" data-l="2440">1220×2440</button>
             <button class="btn-preset" data-w="1000" data-l="2000">1000×2000</button>
@@ -305,15 +317,15 @@
 
     <!-- 5. BUILDING SPEC -->
     <div class="panel">
-      <div class="panel-title"><span>5. Level 2 S2 Slab &amp; Checks</span></div>
+      <div class="panel-title"><span>5. Building Slab &amp; Checks</span></div>
 
       <div class="form-group">
-        <div class="label-wrap"><label for="inputUdlLimit">Design UDL Rating q (kN/m²)</label><span class="val">Confirmed</span></div>
+        <div class="label-wrap"><label for="inputUdlLimit">Design Floor Rating q (kN/m²)</label><span class="val" id="lblUdlTonHint">= 0.76 t/m²</span></div>
         <input type="number" id="inputUdlLimit" min="0.5" max="30" step="0.1" value="7.5">
       </div>
 
       <div class="form-group">
-        <span class="label-wrap">Design Code</span>
+        <span class="label-wrap">Design Standard</span>
         <div class="btn-group" id="btnGroupCode">
           <button class="btn-preset active" data-code="BS8110">BS 8110-1 (1.5d)</button>
           <button class="btn-preset" data-code="EC2">Eurocode 2 (2.0d)</button>
@@ -321,18 +333,18 @@
       </div>
 
       <div class="form-group">
-        <label class="label-wrap" for="selectConcreteGrade">Concrete Grade (f_cu)</label>
+        <label class="label-wrap" for="selectConcreteGrade">Concrete Grade (f_cu / f_ck)</label>
         <select id="selectConcreteGrade">
           <option value="">Pending input</option>
           <option value="C20/25">C20/25 (f_cu = 25 MPa)</option>
-          <option value="C25/30" selected>C25/30 (f_cu = 30 MPa · fb = 12.0)</option>
+          <option value="C25/30" selected>C25/30 (f_cu = 30 MPa)</option>
           <option value="C30/37">C30/37 (f_cu = 37 MPa)</option>
         </select>
       </div>
 
       <div class="form-group">
         <label class="label-wrap" for="inputSlabDepth">Slab Thickness h (mm)</label>
-        <input type="number" id="inputSlabDepth" min="80" max="500" step="5" value="150" placeholder="150 mm (S2)">
+        <input type="number" id="inputSlabDepth" min="80" max="500" step="5" value="150" placeholder="Enter slab depth (e.g. 150)">
         <div class="btn-group" id="btnGroupSlab">
           <button class="btn-preset active" data-h="150">150</button>
           <button class="btn-preset" data-h="175">175</button>
@@ -342,31 +354,55 @@
       </div>
 
       <div class="form-group">
-        <label class="label-wrap" for="inputRhoL">Rebar Ratio ρ_l (% — optional for v_c)</label>
-        <input type="number" id="inputRhoL" min="0.1" max="3.0" step="0.01" placeholder="Optional (e.g. 0.33)">
+        <label class="label-wrap" for="inputAsProv" title="Provided bottom tension steel area per 1.0 m width. Clear to check bending vs unfactored UDL benchmark.">Bottom Rebar A_s,prov (mm²/m)</label>
+        <input type="number" id="inputAsProv" min="50" max="3000" step="10" value="385" placeholder="Optional (e.g. 385)">
+        <div class="btn-group" id="btnGroupRebar" style="flex-wrap: wrap;">
+          <button class="btn-preset" data-as="142">A142</button>
+          <button class="btn-preset" data-as="252">A252</button>
+          <button class="btn-preset active" data-as="385">B7 (385)</button>
+          <button class="btn-preset" data-as="523">H10@150</button>
+          <button class="btn-preset" data-as="">Clear</button>
+        </div>
+      </div>
+
+      <div class="input-row-2">
+        <div class="form-group">
+          <label class="label-wrap" for="inputFy">Rebar fy (MPa)</label>
+          <input type="number" id="inputFy" min="250" max="600" step="10" value="460">
+        </div>
+        <div class="form-group">
+          <label class="label-wrap" for="inputCover">Cover c (mm)</label>
+          <input type="number" id="inputCover" min="10" max="60" step="5" value="20">
+        </div>
       </div>
 
       <div class="form-group">
-        <label class="label-wrap" for="inputSpanL">S2 Slab Span L (m)</label>
-        <input type="number" id="inputSpanL" min="1.0" max="15.0" step="0.05" value="2.80" placeholder="2.80 m / 3.40 m">
+        <label class="label-wrap" for="inputRhoL">Custom ρ_l (% — optional shear override)</label>
+        <input type="number" id="inputRhoL" min="0.1" max="3.0" step="0.01" placeholder="Auto from As,prov">
+      </div>
+
+      <div class="form-group">
+        <label class="label-wrap" for="inputSpanL">Clear Slab Span L (m)</label>
+        <input type="number" id="inputSpanL" min="1.0" max="15.0" step="0.05" value="2.80" placeholder="Enter bay span (m)">
         <div class="btn-group" id="btnGroupSpan">
           <button class="btn-preset active" data-span="2.80">2.80 m</button>
           <button class="btn-preset" data-span="3.40">3.40 m</button>
+          <button class="btn-preset" data-span="6.00">6.00 m</button>
           <button class="btn-preset" data-span="11.70">11.70 m</button>
           <button class="btn-preset" data-span="">Clear</button>
         </div>
       </div>
 
       <div class="form-group">
-        <span class="label-wrap">Mode 3 Span Alignment</span>
+        <span class="label-wrap">Span Alignment Orientation</span>
         <div class="btn-group" id="btnGroupSpanAlign">
-          <button class="btn-preset active" data-align="transverse3">3-Skate Env (0.3/1.4/2.5)</button>
-          <button class="btn-preset" data-align="longitudinal">Longitudinal (3.8 m)</button>
+          <button class="btn-preset active" data-align="transverse3">Transverse Strip</button>
+          <button class="btn-preset" data-align="longitudinal">Longitudinal (All Axles)</button>
         </div>
       </div>
 
       <div class="form-group">
-        <span class="label-wrap">Mode 3 Effective Width (b_e)</span>
+        <span class="label-wrap">Effective Strip Width (b_e)</span>
         <div class="btn-group" id="btnGroupBeMode">
           <button class="btn-preset active" data-be="bs8110">BS 8110 Cl. 3.5.2.2</button>
           <button class="btn-preset" data-be="45deg">45° Spread (b+2h)</button>
@@ -376,19 +412,19 @@
       <div class="form-group">
         <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:11px; color:var(--text-primary);">
           <input type="checkbox" id="checkMeLoad" style="accent-color:var(--accent); cursor:pointer;">
-          <span>+1.0 kPa Ceiling &amp; M&amp;E Hanging DL (3.60 &rarr; 4.60)</span>
+          <span id="lblMeLoadText">+1.0 kPa Ceiling &amp; M&amp;E Hanging DL (3.60 &rarr; 4.60 kN/m²)</span>
         </label>
       </div>
 
       <div class="sub-box">
-        <div class="sub-box-row"><span>As-Built Rebar:</span><strong>BRC Mesh B7 (Ø7 @ 100)</strong></div>
-        <div class="sub-box-row"><span>Effective Depths:</span><strong>d_v = 130 | d = 126.5 mm</strong></div>
-        <div class="sub-box-row"><span>Provided Capacity:</span><strong>385 mm²/m · M_ult 18.50 kNm/m</strong></div>
+        <div class="sub-box-row"><span>Active Rebar:</span><strong id="lblRebarSummary">385 mm²/m · fy 460 MPa</strong></div>
+        <div class="sub-box-row"><span>Effective Depths:</span><strong id="lblDepthSummary">d_v = 130 | d = 126.5 mm (c=20)</strong></div>
+        <div class="sub-box-row"><span>Flexural Capacity:</span><strong id="lblMultSummary">18.50 kNm/m</strong></div>
       </div>
 
       <div class="form-group">
-        <label class="label-wrap" for="inputFloorStress">Mode 1 Bearing fb (0.4×f_cu, MPa)</label>
-        <input type="number" id="inputFloorStress" min="1" max="50" step="0.5" value="12.0" placeholder="12.0 MPa">
+        <label class="label-wrap" for="inputFloorStress">Surface / Epoxy Bearing Limit P_allow (MPa)</label>
+        <input type="number" id="inputFloorStress" min="1" max="50" step="0.5" value="12.0" placeholder="Optional (concrete limit used if blank)">
         <div class="btn-group" id="btnGroupStress">
           <button class="btn-preset" data-stress="10">10</button>
           <button class="btn-preset active" data-stress="12">12.0</button>
@@ -403,7 +439,7 @@
   <!-- RIGHT: RESULTS & VISUALIZATIONS -->
   <section class="visuals-col" aria-label="Results">
 
-    <!-- 9 METRIC CARDS (3x3) -->
+    <!-- 10 METRIC CARDS -->
     <div class="dashboard-grid" role="region" aria-label="Structural Metrics">
       <div class="dash-card card-info" id="cardSkateLoad">
         <div class="meta"><span>1. SKATE LOAD</span><span>Static / Peak</span></div>
@@ -413,44 +449,44 @@
       </div>
 
       <div class="dash-card card-info" id="cardPowWheel">
-        <div class="meta"><span>2. POWERED (TS-10T)</span><span>Wheel Static / Peak</span></div>
+        <div class="meta"><span id="lblPowCardTitle">2. POWERED (TS-10T)</span><span>Wheel Static / Peak</span></div>
         <div class="main-val" id="valPowWheel">—</div>
         <div class="sub" id="subPowWheel">—</div>
         <div class="status-badge status-info" id="badgePowWheel">IMPOSED</div>
       </div>
 
       <div class="dash-card card-info" id="cardFolWheel">
-        <div class="meta"><span>3. FOLLOWER / FORK</span><span>Wheel &amp; Cluster</span></div>
+        <div class="meta"><span>3. FOLLOWER WHEEL / FORK</span><span>Roller &amp; Cluster</span></div>
         <div class="main-val" id="valFolWheel">—</div>
         <div class="sub" id="subFolWheel">—</div>
         <div class="status-badge status-info" id="badgeFolWheel">IMPOSED</div>
       </div>
 
       <div class="dash-card" id="cardPressure">
-        <div class="meta"><span>4. MODE 1: BEARING</span><span>Hertz &amp; Patch (0.4 / 0.6 fcu)</span></div>
+        <div class="meta"><span>4. SURFACE CONTACT</span><span>Gent + Hertz &amp; Patch</span></div>
         <div class="main-val" id="valPressure">—</div>
         <div class="sub" id="subPressure">—</div>
         <div class="status-badge status-info" id="badgePressure">PENDING</div>
       </div>
 
       <div class="dash-card" id="cardPunch">
-        <div class="meta"><span>5. MODE 2: PUNCHING</span><span id="tagPunchCode">BS 8110 Cl.3.7.7</span></div>
+        <div class="meta"><span>5. PUNCHING SHEAR</span><span id="tagPunchCode">BS 8110 Cl.3.7.7</span></div>
         <div class="main-val" id="valPunch">—</div>
         <div class="sub" id="subPunch">—</div>
         <div class="status-badge status-info" id="badgePunch">PENDING</div>
       </div>
 
       <div class="dash-card" id="cardBending">
-        <div class="meta"><span>6. MODE 3: BENDING</span><span>ULS + BRC Mesh B7</span></div>
+        <div class="meta"><span>6. SLAB BENDING</span><span>ULS Moment &amp; Rebar</span></div>
         <div class="main-val" id="valBending">—</div>
         <div class="sub" id="subBending">—</div>
         <div class="status-badge status-info" id="badgeBending">PENDING</div>
       </div>
 
       <div class="dash-card" id="cardUdl">
-        <div class="meta"><span>7. FLOOR UDL</span><span id="tagUdlArea">16.06 m² Overall</span></div>
+        <div class="meta"><span>7. FLOOR UDL</span><span id="tagUdlArea">8.36 m²</span></div>
         <div class="main-val" id="valUdl">—</div>
-        <div class="sub" id="subUdl">Rating: 7.50 kN/m²</div>
+        <div class="sub" id="subUdl">Limit: 7.50 kN/m²</div>
         <div class="status-badge status-info" id="badgeUdl">—</div>
       </div>
 
@@ -461,18 +497,18 @@
         <div class="status-badge status-info" id="badgeRigidity">—</div>
       </div>
 
-      <div class="dash-card" id="cardVerdict">
-        <div class="meta"><span>9. OVERALL RESULT</span><span>Pass / Fail</span></div>
-        <div class="main-val" id="valVerdict">—</div>
-        <div class="sub" id="subVerdict">—</div>
-        <div class="status-badge status-info" id="badgeVerdict">—</div>
-      </div>
-
-      <div class="dash-card" id="cardDeflection" style="grid-column: 1 / -1;">
-        <div class="meta"><span>10. SERVICEABILITY DEFLECTION (BS 8110-1 Pt. 2)</span><span>L/500 (LL) &amp; L/250 (DL + LL)</span></div>
+      <div class="dash-card card-wide-tablet" id="cardDeflection">
+        <div class="meta"><span>9. FLOOR DEFLECTION</span><span>L/500 (LL) &amp; L/250 (Tot)</span></div>
         <div class="main-val" id="valDeflection">—</div>
         <div class="sub" id="subDeflection">—</div>
         <div class="status-badge status-info" id="badgeDeflection">PENDING</div>
+      </div>
+
+      <div class="dash-card card-wide" id="cardVerdict">
+        <div class="meta"><span>10. OVERALL RESULT &amp; FIELD ACTION</span><span>Final Pass / Fail Gate</span></div>
+        <div class="main-val" id="valVerdict">—</div>
+        <div class="sub" id="subVerdict">—</div>
+        <div class="status-badge status-info" id="badgeVerdict">—</div>
       </div>
     </div>
 
@@ -524,7 +560,7 @@
 
     <!-- FORMULAS & STANDARDS DRAWER -->
     <details class="assumptions-box">
-      <summary>Calculation Formulas &amp; Live Step-by-Step Verification (Level 2 S2 Slab rev.00.1 / PE J2-ANA-1-1)</summary>
+      <summary>Calculation Formulas &amp; Live Step-by-Step Verification (BS 8110-1 / Eurocode 2)</summary>
       <div class="formula-grid" id="formulaStepsWrap"></div>
     </details>
 
@@ -534,7 +570,7 @@
 <footer class="site-footer">
   <div class="footer-left">
     <span>Built by <a href="https://amirulazhj.tech/" target="_blank" rel="noopener noreferrer">Amirul (amirulazhj.tech)</a></span>
-    <span class="footer-badge">Open Source · MIT</span>
+    <span class="footer-badge">v2.0.0 · Open Source · MIT</span>
   </div>
   <div class="footer-links">
     <a href="https://github.com/Amirul78800" target="_blank" rel="noopener noreferrer">GitHub (@Amirul78800)</a>
@@ -543,6 +579,6 @@
   </div>
 </footer>
 
-<script type="module" src="/js/main.js?v=12"></script>
+<script type="module" src="/js/main.js?v=20"></script>
 </body>
 </html>

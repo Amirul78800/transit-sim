@@ -33,6 +33,7 @@
     "@context": "https://schema.org",
     "@type": "WebApplication",
     "name": "Floor Loading Assessment (AMR / Skate / Mobile Base)",
+    "softwareVersion": "2.0.0",
     "url": "https://loadskatesim.amirulazhj.tech/",
     "applicationCategory": "EngineeringApplication",
     "operatingSystem": "Web",
@@ -43,14 +44,14 @@
   }
   </script>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230284c7'/><text y='.9em' font-size='70' x='15'>⚙️</text></svg>">
-  <link rel="stylesheet" href="/style.css?v=12">
+  <link rel="stylesheet" href="/style.css?v=20">
 </head>
 <body>
 
 <header class="header">
   <div>
-    <h1>Floor Loading Assessment (AMR / Skate / Mobile Base)</h1>
-    <p>Confirmed Floor Load Rating: 7.50 kN/m² — Select Transit Equipment Type</p>
+    <h1>Floor Loading Assessment Simulator <span class="footer-badge" style="vertical-align:middle; margin-left:6px;">v2.0.0</span></h1>
+    <p>General Suspended Concrete Slab Calculator (BS 8110-1 &amp; Eurocode 2) — Select Transport Type</p>
   </div>
   <div class="header-actions">
     <button id="btnThemeToggle" class="btn-theme-toggle" type="button" aria-label="Toggle Light / Dark Mode">☀️ Light Mode</button>
@@ -60,19 +61,19 @@
 <main class="landing-wrap">
   <div class="landing-grid">
     <a class="landing-card" href="/amr/">
-      <h2>1. AMR / Powered Skates</h2>
-      <p>Creeping motorized drive units paired with passive rotating follower skates (2-Skates, 4-Point, 6-Point, 8-Point, 10-Point).</p>
+      <h2>1. Machine Skates (Powered / Towed / AMR)</h2>
+      <p>Slow-moving heavy load transport on powered drive units, towed steerable skates, or follower roller dollies (2-Skate to 10-Point rigs).</p>
       <div class="landing-meta">
         <span class="landing-tag">Φ = 1.20</span>
-        <span class="landing-tag">TS-10T / TC 30T</span>
-        <span class="landing-tag">GST / SRS / CRQ</span>
+        <span class="landing-tag">BS 8110 / EC2</span>
+        <span class="landing-tag">TS-10T / CRQ / SRS / GST</span>
       </div>
-      <div class="landing-cta">Open AMR / Skate Assessment →</div>
+      <div class="landing-cta">Open Machine Skate Assessment →</div>
     </a>
 
     <a class="landing-card" href="/mobile_base/">
-      <h2>2. Mobile Base (Casters)</h2>
-      <p>Heavy-duty wheeled platform on 4, 6, or 8 single or twin-wheel swivel casters towed across floor joints and lift sills.</p>
+      <h2>2. Wheeled Mobile Base (Casters)</h2>
+      <p>Heavy-duty wheeled cart or platform on 4, 6, or 8 single or twin-wheel swivel casters towed across floor joints and lift sills.</p>
       <div class="landing-meta">
         <span class="landing-tag">Φ = 1.25–1.40</span>
         <span class="landing-tag">Single / Twin Casters</span>
@@ -86,7 +87,7 @@
 <footer class="site-footer">
   <div class="footer-left">
     <span>Built by <a href="https://amirulazhj.tech/" target="_blank" rel="noopener noreferrer">Amirul (amirulazhj.tech)</a></span>
-    <span class="footer-badge">Open Source · MIT</span>
+    <span class="footer-badge">v2.0.0 · Open Source · MIT</span>
   </div>
   <div class="footer-links">
     <a href="https://github.com/Amirul78800" target="_blank" rel="noopener noreferrer">GitHub (@Amirul78800)</a>
@@ -96,7 +97,7 @@
 </footer>
 
 <script type="module">
-  import { initTheme } from '/js/ui_common.js?v=12';
+  import { initTheme } from '/js/ui_common.js?v=20';
   initTheme(document.getElementById('btnThemeToggle'));
 </script>
 </body>
