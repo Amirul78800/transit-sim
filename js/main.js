@@ -1,16 +1,17 @@
-import { CATALOG_MODELS } from './data.js?v=12';
-import { runPhysicsCalculations } from './physics.js?v=12';
-import { renderLoadTree, drawFrontElevation, drawTopPlan, drawSfdBmdChart, renderAmrFormulaSteps } from './renderer.js?v=12';
+import { APP_VERSION, CATALOG_MODELS, CASE_STUDY_PRESETS } from './data.js?v=20';
+import { runPhysicsCalculations } from './physics.js?v=20';
+import { renderLoadTree, drawFrontElevation, drawTopPlan, drawSfdBmdChart, renderAmrFormulaSteps } from './renderer.js?v=20';
 import {
   optNum, initTheme, bindPresetGroup, setCardStatus,
   readSharedSlabInputs, updateSharedSlabOutputs
-} from './ui_common.js?v=12';
+} from './ui_common.js?v=20';
 
-let activeSetup = 3; // 1=Preset 1 (2-Skate), 2=4-Point, 3=Preset 2 (6-Skate), 4=8-Point, 5=10-Point
+let activeSetup = 3; // 1=2-Skate, 2=4-Point, 3=6-Skate, 4=8-Point, 5=10-Point
 let designCode = 'BS8110';
 let beMode = 'bs8110';
 let nuPU = 0.49;
-let calcModel = 'report';
+let calcModel = 'general'; // 'general' (Open-Source default) | 'report' (rev.00.1) | 'pe' (J2-ANA-1-1)
+let activeCaseKey = 'general';
 let spanAlign = 'transverse3';
 let lastNonZeroBase = 1500;
 let getTheme = () => 'dark';
@@ -43,6 +44,10 @@ const dom = {
   inputUdlLimit: document.getElementById('inputUdlLimit'),
   selectConcreteGrade: document.getElementById('selectConcreteGrade'),
   inputSlabDepth: document.getElementById('inputSlabDepth'),
+  inputCover: document.getElementById('inputCover'),
+  inputAsProv: document.getElementById('inputAsProv'),
+  inputFy: document.getElementById('inputFy'),
+  inputOverallArea: document.getElementById('inputOverallArea'),
   inputRhoL: document.getElementById('inputRhoL'),
   inputSpanL: document.getElementById('inputSpanL'),
   inputFloorStress: document.getElementById('inputFloorStress'),
@@ -50,6 +55,14 @@ const dom = {
 
   lblHeaderSub: document.getElementById('lblHeaderSub'),
   lblSetupSummary: document.getElementById('lblSetupSummary'),
+  lblCalcModeHint: document.getElementById('lblCalcModeHint'),
+  lblUdlTonHint: document.getElementById('lblUdlTonHint'),
+  lblMeLoadText: document.getElementById('lblMeLoadText'),
+  lblRebarSummary: document.getElementById('lblRebarSummary'),
+  lblDepthSummary: document.getElementById('lblDepthSummary'),
+  lblMultSummary: document.getElementById('lblMultSummary'),
+  lblPowCardTitle: document.getElementById('lblPowCardTitle'),
+  printConfigSummary: document.getElementById('printConfigSummary'),
   lblSkateBias: document.getElementById('lblSkateBias'),
   biasGroup: document.getElementById('biasGroup'),
   lblFollowerWeight: document.getElementById('lblFollowerWeight'),
@@ -149,6 +162,69 @@ function syncFollowerCatalogInputs(modelKey) {
   }
 }
 
+function syncGroupActive(selector, attr, val) {
+  document.querySelectorAll(`${selector} .btn-preset`).forEach((b) => {
+    const bv = b.getAttribute(attr);
+    b.classList.toggle('active', String(bv) === String(val));
+  });
+}
+
+function applyAssessmentMode(modeKey) {
+  activeCaseKey = modeKey;
+  if (modeKey === 'general') {
+    calcModel = 'general';
+    if (dom.inputOverallArea) dom.inputOverallArea.value = '';
+    update();
+    return;
+  }
+
+  const p = CASE_STUDY_PRESETS[modeKey];
+  if (!p) return;
+
+  calcModel = p.calcModel;
+  designCode = p.designCode;
+  beMode = p.beMode;
+  spanAlign = p.spanAlign;
+  nuPU = p.nuPU;
+
+  dom.inputPlatL.value = p.platL.toFixed(2);
+  dom.inputPlatW.value = p.platW.toFixed(2);
+  if (dom.inputOverallArea) dom.inputOverallArea.value = p.overallArea_m2.toFixed(2);
+  dom.selectPoweredModel.value = p.poweredModelKey;
+  dom.selectFollowerModel.value = p.followerModelKey;
+  syncFollowerCatalogInputs(p.followerModelKey);
+  dom.selectFollowerMat.value = 'pu';
+  dom.inputShoreA.value = '95';
+
+  dom.inputPnmMass.value = p.mPnm;
+  dom.inputBaseMass.value = p.mBase;
+  lastNonZeroBase = p.mBase;
+  if (dom.checkBaseEnable) dom.checkBaseEnable.checked = p.mBase > 0;
+  dom.inputAddLoad.value = p.addLoadPerFollower;
+
+  dom.selectConcreteGrade.value = p.concreteGradeKey;
+  dom.inputSlabDepth.value = p.hSlab;
+  if (dom.inputCover) dom.inputCover.value = p.cover_mm;
+  if (dom.inputAsProv) dom.inputAsProv.value = p.asProv_mm2_m;
+  if (dom.inputFy) dom.inputFy.value = p.fy_MPa;
+  dom.inputSpanL.value = p.spanL.toFixed(2);
+  dom.inputUdlLimit.value = p.udlLimit_kPa.toFixed(1);
+  dom.inputFloorStress.value = p.pAllowFloor.toFixed(1);
+  if (dom.checkMeLoad) dom.checkMeLoad.checked = p.meLoadOn;
+
+  syncGroupActive('#btnGroupPlatform', 'data-l', p.platL.toFixed(2));
+  syncGroupActive('#btnGroupNu', 'data-nu', p.nuPU.toFixed(2));
+  syncGroupActive('#btnGroupCode', 'data-code', p.designCode);
+  syncGroupActive('#btnGroupSlab', 'data-h', String(p.hSlab));
+  syncGroupActive('#btnGroupSpan', 'data-span', p.spanL.toFixed(2));
+  syncGroupActive('#btnGroupStress', 'data-stress', String(p.pAllowFloor));
+  syncGroupActive('#btnGroupBeMode', 'data-be', p.beMode);
+  syncGroupActive('#btnGroupSpanAlign', 'data-align', p.spanAlign);
+  syncGroupActive('#btnGroupRebar', 'data-as', String(p.asProv_mm2_m));
+
+  setMode(p.activeSetup);
+}
+
 function bindEvents() {
   dom.selectFollowerModel.addEventListener('change', () => {
     syncFollowerCatalogInputs(dom.selectFollowerModel.value);
@@ -176,12 +252,16 @@ function bindEvents() {
     dom.inputPnmMass, dom.inputBaseMass, dom.inputAddLoad,
     dom.checkPlateEnable, dom.inputPlateWidth, dom.inputPlateLength, dom.inputPlateThick,
     dom.selectPlateSteel, dom.inputUdlLimit, dom.selectConcreteGrade,
-    dom.inputSlabDepth, dom.inputRhoL, dom.inputSpanL, dom.inputFloorStress,
+    dom.inputSlabDepth, dom.inputCover, dom.inputAsProv, dom.inputFy, dom.inputOverallArea,
+    dom.inputRhoL, dom.inputSpanL, dom.inputFloorStress,
     dom.checkMeLoad
   ].filter(Boolean);
   liveInputs.forEach((el) => el.addEventListener('input', () => {
-    if (el === dom.inputFollowerWheels || el === dom.inputFollowerDia || el === dom.inputFollowerWidth) {
+    if (el === dom.inputFollowerWeight || el === dom.inputFollowerWheels || el === dom.inputFollowerDia || el === dom.inputFollowerWidth) {
       dom.selectFollowerModel.value = 'CUSTOM';
+    }
+    if (el === dom.inputAsProv) {
+      document.querySelectorAll('#btnGroupRebar .btn-preset').forEach((b) => b.classList.remove('active'));
     }
     if (el === dom.inputBaseMass && dom.checkBaseEnable) {
       const mVal = parseFloat(dom.inputBaseMass.value) || 0;
@@ -227,11 +307,14 @@ function bindEvents() {
     update();
   });
   bindPresetGroup('#btnGroupCalcModel', (btn) => {
-    calcModel = btn.getAttribute('data-model');
-    update();
+    applyAssessmentMode(btn.getAttribute('data-mode'));
   });
   bindPresetGroup('#btnGroupSpanAlign', (btn) => {
     spanAlign = btn.getAttribute('data-align');
+    update();
+  });
+  bindPresetGroup('#btnGroupRebar', (btn) => {
+    if (dom.inputAsProv) dom.inputAsProv.value = btn.getAttribute('data-as');
     update();
   });
   bindPresetGroup('#btnGroupPlates', (btn) => {
@@ -266,11 +349,11 @@ function setMode(mode) {
   });
 
   const modeMeta = {
-    1: { summary: 'Preset 1: 2× TS-10T', tree: 'PRESET 1 · 2-SKATE (TS-10T)', bias: 60, followerActive: false },
-    2: { summary: '4-Point', tree: '4-POINT', bias: 35, followerActive: true },
-    3: { summary: 'Preset 2: 6-Skate', tree: 'PRESET 2 · 6-SKATE (2×TS + 4×CRQ-8)', bias: 20, followerActive: true },
-    4: { summary: '8-Point', tree: '8-POINT', bias: 20, followerActive: true },
-    5: { summary: '10-Point', tree: '10-POINT', bias: 19, followerActive: true }
+    1: { summary: '2-Skate Rig', tree: '2-SKATE RIG', bias: 60, followerActive: false },
+    2: { summary: '4-Point Rig', tree: '4-POINT RIG', bias: 35, followerActive: true },
+    3: { summary: '6-Skate Perimeter', tree: '6-SKATE PERIMETER', bias: 20, followerActive: true },
+    4: { summary: '8-Point Rig', tree: '8-POINT RIG', bias: 20, followerActive: true },
+    5: { summary: '10-Point Rig', tree: '10-POINT RIG', bias: 19, followerActive: true }
   }[mode];
 
   dom.lblSetupSummary.innerText = modeMeta.summary;
@@ -394,7 +477,38 @@ function update() {
   dom.lblTotalGrossMass.innerText = `${res.grossMass.toLocaleString('en-US', { maximumFractionDigits: 0 })} kg`;
   dom.lblTotalGrossWeight.innerText = `${res.grossWeight_kN.toFixed(2)} kN`;
 
+  if (dom.lblCalcModeHint) {
+    if (res.peNote) {
+      dom.lblCalcModeHint.innerText = res.peNote;
+    } else if (calcModel === 'report') {
+      dom.lblCalcModeHint.innerText = 'Case Study Preset (S2 rev.00.1): Uses 16.06 m² overall floor bay envelope, BRC Mesh B7 (385 mm²/m), and rev.00.1 TS-10T / CRQ-8 load factors.';
+    } else {
+      dom.lblCalcModeHint.innerText = `General Calculator Mode (v${APP_VERSION}): Evaluates your actual platform area (${res.plat.area.toFixed(2)} m²), editable slab/rebar specs, and full fork-cluster shear.`;
+    }
+  }
+
+  if (dom.lblMeLoadText) {
+    const selfDl = res.hasHSlab ? (inputs.hSlab * 0.024).toFixed(2) : 'DL';
+    const totDl = res.hasHSlab ? (inputs.hSlab * 0.024 + 1.0).toFixed(2) : 'DL+1.0';
+    dom.lblMeLoadText.innerText = `+1.0 kPa Ceiling & M&E Hanging DL (${selfDl} → ${totDl} kN/m²)`;
+  }
+
+  if (dom.lblRebarSummary && dom.lblDepthSummary && dom.lblMultSummary) {
+    dom.lblRebarSummary.innerText = res.asProv_mm2_m != null
+      ? `${res.asProv_mm2_m.toFixed(0)} mm²/m · fy ${res.fy_MPa.toFixed(0)} MPa`
+      : 'Not specified (uses UDL benchmark)';
+    dom.lblDepthSummary.innerText = res.hasHSlab
+      ? `d_v = ${res.effectiveDSlab.toFixed(0)} | d = ${res.dFlex_mm.toFixed(1)} mm (c=${res.cover_mm})`
+      : 'Pending Slab h';
+    dom.lblMultSummary.innerText = res.M_ult_kNm != null
+      ? `${res.M_ult_kNm.toFixed(2)} kNm/m`
+      : 'Pending h / As,prov';
+  }
+
   // Cards 1–3
+  const powShortName = res.poweredSpec.name.split('(')[0].trim();
+  if (dom.lblPowCardTitle) dom.lblPowCardTitle.innerText = `2. POWERED (${powShortName})`;
+
   if (res.calcModel === 'pe' && res.peData && Array.isArray(res.peData.reactions)) {
     const r = res.peData.reactions;
     const govSk = Math.max(...r);
@@ -411,12 +525,12 @@ function update() {
 
   dom.valPowWheel.innerText = `${res.powEval.peakWheel_kN.toFixed(2)} kN`;
   dom.subPowWheel.innerText = `Stat: ${res.powEval.staticWheel_kN.toFixed(2)} kN | P_mean: ${res.powEval.hertzStatic.p_mean.toFixed(2)}→${res.powEval.hertz.p_mean.toFixed(2)} MPa`;
-  setCardStatus(dom.cardPowWheel, dom.badgePowWheel, 'info', res.poweredSpec.name.split('(')[0].trim());
+  setCardStatus(dom.cardPowWheel, dom.badgePowWheel, 'info', powShortName);
 
   if (res.calcModel === 'pe' && res.peData && res.folEval) {
     dom.valFolWheel.innerText = `${res.peData.govWheelPeak_kN.toFixed(2)} kN`;
-    dom.subFolWheel.innerText = `PE Gov Wheel (17.43×0.35×1.20) | ForkStat/Pk: ${res.folEval.staticFork_kN.toFixed(2)}/${res.folEval.peakFork_kN.toFixed(2)} kN`;
-    const folTag = res.followerSpec ? res.followerSpec.name.split('(')[0].trim() : 'PE CRQ-8';
+    dom.subFolWheel.innerText = `PE Gov Fork Cluster (17.43×0.35×1.20) | Wheel Stat/Pk: ${res.folEval.staticWheel_kN.toFixed(2)}/${res.folEval.peakWheel_kN.toFixed(2)} kN`;
+    const folTag = res.followerSpec ? res.followerSpec.name.split('(')[0].trim() : 'CUSTOM';
     setCardStatus(dom.cardFolWheel, dom.badgeFolWheel, 'info', `${folTag} (PE ${res.peData.govWheelPeak_kN.toFixed(1)} kN)`);
   } else if (res.folEval) {
     dom.valFolWheel.innerText = `${res.folEval.peakWheel_kN.toFixed(2)} / ${res.folEval.peakFork_kN.toFixed(2)} kN`;
@@ -442,6 +556,16 @@ function update() {
     : (res.followerSpec ? res.followerSpec.name : 'Custom Follower');
   dom.lblTopPlanTitle.innerText = `TOP PLAN: ${res.plat.label}`;
   dom.lblTopPlanSub.innerText = `${res.totalSkates} Skates · Base ${inputs.mBase > 0 ? `${inputs.mBase} kg` : 'Removed (0 kg)'}`;
+
+  if (dom.printConfigSummary) {
+    const modeLabel = activeCaseKey === 'general' ? 'General Calculator' : (CASE_STUDY_PRESETS[activeCaseKey]?.label || calcModel);
+    const codeLabel = designCode === 'EC2' ? 'Eurocode 2 (2.0d)' : 'BS 8110-1 (1.5d)';
+    const gradeLabel = res.concrete ? res.concrete.name : 'Pending Grade';
+    const slabStr = res.hasHSlab ? `h=${inputs.hSlab} mm (c=${res.cover_mm})` : 'h=Pending';
+    const rebarStr = res.asProv_mm2_m != null ? `As=${res.asProv_mm2_m.toFixed(0)} mm²/m (fy=${res.fy_MPa})` : 'Rebar=UDL ref';
+    const spanStr = res.hasSpanL ? `L=${inputs.spanL.toFixed(2)} m (${beMode === 'bs8110' ? 'Cl.3.5.2.2' : '45°'}, ${spanAlign === 'longitudinal' ? 'Longitudinal' : 'Transverse'})` : 'Span=Pending';
+    dom.printConfigSummary.innerText = `v${APP_VERSION} · Mode: ${modeLabel} · Setup: ${res.totalSkates}-Skate · Code: ${codeLabel} · ${gradeLabel} · ${slabStr} · ${rebarStr} · ${spanStr} · Φ=${res.phiDynamic.toFixed(2)} · Skid: ${inputs.mBase} kg · M&E: ${inputs.meLoadOn ? '+1.0 kPa' : '0 kPa'}`;
+  }
 
   renderLoadTree(dom.treeBranchWrap, res);
   renderAmrFormulaSteps(dom.formulaStepsWrap, inputs, res);

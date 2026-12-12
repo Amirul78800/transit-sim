@@ -1,7 +1,7 @@
 import {
   G, CONFIRMED_UDL_KPA, S2_DEFAULTS, PE_BENCHMARK, MAT_DATA, PLATE_MAT_DATA,
   POWERED_MODELS, CATALOG_MODELS, CONCRETE_GRADES
-} from './data.js?v=12';
+} from './data.js?v=20';
 
 const isPosNum = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const round2 = (v) => Math.round(v * 100) / 100;
@@ -123,9 +123,11 @@ export function methodBBending(loads_kN_pos_m, L_m) {
 
 // General Multi-Point Simply Supported Beam Solver (SFD + BMD per 1.0 m strip)
 export function solveMultiPointBeam(loads, L_m) {
-  const active = loads
-    .filter((l) => l.x_m > 1e-6 && l.x_m < L_m - 1e-6 && l.pEff_kNm > 0)
+  const positiveLoads = loads.filter((l) => l.pEff_kNm > 0);
+  const active = positiveLoads
+    .filter((l) => l.x_m > 1e-6 && l.x_m < L_m - 1e-6)
     .sort((a, b) => a.x_m - b.x_m);
+  const omittedLoads = positiveLoads.filter((l) => !(l.x_m > 1e-6 && l.x_m < L_m - 1e-6));
 
   if (active.length === 0 || !isPosNum(L_m)) {
     return {
@@ -137,6 +139,7 @@ export function solveMultiPointBeam(loads, L_m) {
       M_max_kNm: 0,
       x_Mmax_m: (L_m || 0) / 2,
       activeLoads: [],
+      omittedLoads,
       knotMoments: [],
       sfdPoints: [[0, 0], [L_m || 1, 0]],
       bmdPoints: [[0, 0], [L_m || 1, 0]]
@@ -210,6 +213,7 @@ export function solveMultiPointBeam(loads, L_m) {
     M_max_kNm,
     x_Mmax_m,
     activeLoads: active,
+    omittedLoads,
     knotMoments,
     sfdPoints,
     bmdPoints
@@ -249,6 +253,7 @@ function evaluateSkateUnit({ nomSkate_kN, peakSkate_kN, nWheels, wheelsPerFork =
     wheelsPerFork,
     dia,
     width,
+    forkSpanW_mm: wheelsPerFork >= 2 ? (pairWidth || width) : width,
     hertzStatic,
     hertz,
     patchW_mm,
@@ -258,55 +263,64 @@ function evaluateSkateUnit({ nomSkate_kN, peakSkate_kN, nWheels, wheelsPerFork =
   };
 }
 
-// Shared Spreader Plate + Modes 1, 2, 3, BRC B7 & Deflection Evaluator
+// Shared Spreader Plate + Modes 1, 2, 3, Flexural Rebar & Deflection Evaluator
 function evaluateSlabChecks({
   plat, grossMass, grossWeight_kN, phiDynamic,
   peakSupportLoad_kN, maxForkStatic_kN, maxForkLoad_kN, maxWheelStatic_kN, maxWheelLoad_kN, governing,
   plateEnabled, B_plate, L_plate, t_plate, plateMat,
   pAllowFloor, hSlab, dSlab, concrete, rhoL, designCode, spanL, udlLimit_kPa,
   baseCoords, beMode = 'bs8110', mode3Spec = null,
-  calcModel = 'report', meLoadOn = false, peData = null, useOverallUdl = true
+  calcModel = 'general', meLoadOn = false, peData = null, peFeaAllowed = false,
+  peUse60x20Patch = false, peNote = null,
+  useOverallUdl = true, overallArea_m2 = null,
+  asProv_mm2_m = null, fy_MPa = null, cover_mm = 20, barDia_mm = 7
 }) {
   const hasHSlab = isPosNum(hSlab);
-  const h_mm = hasHSlab ? hSlab : S2_DEFAULTS.hSlab;
-  const hSlab_m = h_mm / 1000.0;
-  const cover_mm = S2_DEFAULTS.cover_mm;
-  const barDia_mm = S2_DEFAULTS.barDia_mm;
-  // BS 8110-1 As-Built: d_v = h - c (130 mm), flexural d = h - c - bar/2 (126.5 mm)
-  const effectiveDSlab = isPosNum(dSlab) ? Math.min(h_mm, dSlab) : (hasHSlab ? Math.max(20, h_mm - cover_mm) : null);
-  const dFlex_mm = hasHSlab ? Math.max(20, h_mm - cover_mm - barDia_mm / 2.0) : null;
+  const h_mm = hasHSlab ? hSlab : null;
+  const hSlab_m = hasHSlab ? h_mm / 1000.0 : null;
+  const safeCover = (typeof cover_mm === 'number' && Number.isFinite(cover_mm) && cover_mm >= 5) ? cover_mm : 20;
+  const safeBarDia = isPosNum(barDia_mm) ? barDia_mm : 7;
+
+  // BS 8110-1 / EC2 depths: d_v = h - c (130 mm on 150 mm w/ 20 cover), flexural d = h - c - bar/2 (126.5 mm)
+  const effectiveDSlab = hasHSlab ? (isPosNum(dSlab) ? Math.min(h_mm, dSlab) : Math.max(20, h_mm - safeCover)) : null;
+  const dFlex_mm = hasHSlab ? Math.max(20, h_mm - safeCover - safeBarDia / 2.0) : null;
   const zMax_mm = dFlex_mm ? Math.floor(0.95 * dFlex_mm * 10) / 10 : null; // 120.1 mm on 150 mm S2
-  const asProv_mm2_m = S2_DEFAULTS.asProv_mm2_m; // 385 mm^2/m (BRC B7)
-  const fy_MPa = S2_DEFAULTS.fy_MPa;             // 460 MPa
+
+  const hasAsProv = isPosNum(asProv_mm2_m);
+  const effectiveAsProv = hasAsProv ? asProv_mm2_m : null;
+  const safeFy = isPosNum(fy_MPa) ? fy_MPa : (designCode === 'EC2' ? 500 : 460);
 
   const hasRhoL = isPosNum(rhoL);
-  const effectiveRhoL = hasRhoL ? rhoL : (effectiveDSlab ? (asProv_mm2_m / (1000.0 * effectiveDSlab)) : S2_DEFAULTS.rhoL);
+  const effectiveRhoL = hasRhoL ? rhoL : ((hasAsProv && effectiveDSlab) ? (effectiveAsProv / (1000.0 * effectiveDSlab)) : null);
   const hasSpanL = isPosNum(spanL);
   const hasPAllow = isPosNum(pAllowFloor);
   const hasUdlLimit = isPosNum(udlLimit_kPa);
 
-  const gammaULS = designCode === 'EC2' ? 1.50 : 1.60;
+  const gammaDL = designCode === 'EC2' ? 1.35 : 1.40;
+  const gammaLL = designCode === 'EC2' ? 1.50 : 1.60;
+  const gammaULS = gammaLL;
   const singlePlateMass = (B_plate / 1000) * (L_plate / 1000) * (t_plate / 1000) * plateMat.rho;
 
-  // UDL Checks: Skid Platform (8.36 m^2) + Overall PNM Footprint (7.30 x 2.20 = 16.06 m^2)
-  const activeWeight_kN = peData ? peData.totalLoad_kN : grossWeight_kN;
+  // UDL Checks: Actual Skid Platform area always primary in General Mode; Overall envelope only when explicitly provided > plat.area
+  const hasPeActive = Boolean(calcModel === 'pe' && peData);
+  const activeWeight_kN = hasPeActive ? peData.totalLoad_kN : grossWeight_kN;
   const udl_kPa = activeWeight_kN / plat.area;
   const udl_ton = (grossMass / 1000) / plat.area;
   const udlLimit_ton = hasUdlLimit ? udlLimit_kPa / G : null;
   const isSkidUdlPass = hasUdlLimit ? (udl_kPa <= udlLimit_kPa) : null;
 
-  const overallArea_m2 = S2_DEFAULTS.pnmOverallArea;
-  const overallUdl_kPa = activeWeight_kN / overallArea_m2;
-  const overallAllow_kN = hasUdlLimit ? (overallArea_m2 * udlLimit_kPa) : null;
-  const isOverallUdlPass = hasUdlLimit ? (overallUdl_kPa <= udlLimit_kPa) : null;
-  // Facility main beams/columns exemption governed by Overall Footprint UDL (16.06 m^2 <= 120.45 kN) for PNM skate presets
-  const isUdlPass = useOverallUdl ? isOverallUdlPass : isSkidUdlPass;
+  const useOverallActive = Boolean(useOverallUdl && isPosNum(overallArea_m2) && overallArea_m2 > plat.area);
+  const effectiveOverallArea = useOverallActive ? overallArea_m2 : null;
+  const overallUdl_kPa = effectiveOverallArea ? (activeWeight_kN / effectiveOverallArea) : null;
+  const overallAllow_kN = (effectiveOverallArea && hasUdlLimit) ? (effectiveOverallArea * udlLimit_kPa) : null;
+  const isOverallUdlPass = (overallUdl_kPa !== null && hasUdlLimit) ? (overallUdl_kPa <= udlLimit_kPa) : null;
+  const isUdlPass = useOverallActive ? isOverallUdlPass : isSkidUdlPass;
 
   // Spreader Plate
   const B_code_min = hasHSlab ? 2 * h_mm : null;
   const bogieWidth = governing.chassisW;
   const isPlateUndersized = plateEnabled && (B_plate < bogieWidth || L_plate < governing.chassisL);
-  const plateCapLimitW = hasHSlab ? Math.max(bogieWidth, B_code_min * 1.5) : B_plate;
+  const plateCapLimitW = hasHSlab ? (bogieWidth + 4 * h_mm) : B_plate;
   const effectivePlateCapW = Math.min(B_plate, plateCapLimitW);
   const plateContactL = Math.min(L_plate, Math.max(governing.chassisL, hasHSlab ? B_code_min : 0));
 
@@ -315,12 +329,18 @@ function evaluateSlabChecks({
     : 0;
   const pNominal_MPa = (peakSupportLoad_kN * 1000) / (effectivePlateCapW * plateContactL);
 
-  let t_req = 0;
-  if (plateEnabled && cantilever_c > 0) {
-    t_req = cantilever_c * Math.sqrt((3 * pNominal_MPa) / plateMat.sigma_allow);
-  }
+  const t_req_cantilever = (plateEnabled && cantilever_c > 0)
+    ? (cantilever_c * Math.sqrt((3 * pNominal_MPa) / plateMat.sigma_allow))
+    : 0;
+  // Minimum bridging plate stiffness to prevent thin-sheet dimpling under local wheel loads (10 mm SS400 >= 6.0 mm min)
+  const t_req_bridge = (plateEnabled && !isPlateUndersized)
+    ? (6.0 * Math.sqrt(180.0 / plateMat.sigma_allow))
+    : 0;
+  const t_req = plateEnabled ? Math.max(t_req_cantilever, t_req_bridge) : 0;
+
   const isRigid = plateEnabled && !isPlateUndersized && (t_plate >= t_req);
   const isCurling = plateEnabled && !isPlateUndersized && (t_plate < t_req);
+  const isPlatePass = plateEnabled ? (!isPlateUndersized && isRigid) : true;
 
   let Beff = bogieWidth;
   if (plateEnabled && !isPlateUndersized) {
@@ -332,7 +352,7 @@ function evaluateSlabChecks({
     }
   }
 
-  // Mode 1: Local Compression (Gent + Hertz + 1.6x ULS & Rigid Patch)
+  // Mode 1: Local Compression (Gent + Hertz + ULS Factor & Rigid Patch)
   let contactPressure_static_mean_MPa, contactPressure_mean_MPa, contactPressure_max_MPa;
   if (plateEnabled && isRigid) {
     const pStaticPlate = ((activeWeight_kN / Math.max(1, baseCoords.length)) * 1000) / (Beff * plateContactL);
@@ -346,38 +366,52 @@ function evaluateSlabChecks({
   }
   const contactPressure_uls_MPa = gammaULS * contactPressure_mean_MPa;
 
-  // Rigid Patch Benchmark (Report: gov Lw x 20 mm; PE J2-ANA-1-1: 60 x 20 = 1,200 mm^2 @ F_wheel)
-  const rigidPatchW_mm = (calcModel === 'pe' && peData) ? 60 : (governing.width || 85);
+  // Rigid Patch Benchmark (General uses combined fork cluster; Report rev.00.1 gov wheel 85x20; PE 6-Skate uses 60x20)
+  const rigidPatchW_mm = (peUse60x20Patch)
+    ? 60
+    : ((calcModel === 'general' && governing.forkSpanW_mm) ? governing.forkSpanW_mm : (governing.width || 85));
   const rigidPatchL_mm = 20;
   const rigidPatchArea_mm2 = rigidPatchW_mm * rigidPatchL_mm;
-  const rigidWheel_kN = (calcModel === 'pe' && peData) ? peData.govWheelPeak_kN : (governing.peakWheel_kN || maxWheelLoad_kN);
+  const rigidWheel_kN = hasPeActive
+    ? peData.govWheelPeak_kN
+    : (calcModel === 'general' ? Math.max(maxForkLoad_kN || 0, maxWheelLoad_kN || 0) : (governing.peakWheel_kN || maxWheelLoad_kN));
   const rigidPatch_unfactored_MPa = (plateEnabled && isRigid)
     ? contactPressure_mean_MPa
     : ((rigidWheel_kN * 1000) / rigidPatchArea_mm2);
   const rigidPatch_uls_MPa = gammaULS * rigidPatch_unfactored_MPa;
 
-  const fcuVal = concrete ? concrete.f_cu : S2_DEFAULTS.fcu;
-  const concreteDryBearing_MPa = 0.4 * fcuVal;  // 12.0 MPa strict
-  const concreteUlsBearing_MPa = 0.6 * fcuVal;  // 18.0 MPa ULS
-  const mode1Limit_MPa = hasPAllow ? Math.min(pAllowFloor, concreteDryBearing_MPa) : concreteDryBearing_MPa;
-  const mode1UlsLimit_MPa = concreteUlsBearing_MPa;
+  const fcuVal = concrete ? concrete.f_cu : null;
+  const fckVal = concrete ? concrete.f_ck : null;
+  const concreteDryBearing_MPa = concrete
+    ? (designCode === 'EC2' ? (0.6 * fckVal) : (0.4 * fcuVal))
+    : null;
+  const concreteUlsBearing_MPa = concrete
+    ? (designCode === 'EC2' ? ((0.85 * fckVal) / 1.5) : (0.6 * fcuVal))
+    : null;
+  const mode1Limit_MPa = hasPAllow
+    ? (concreteDryBearing_MPa !== null ? Math.min(pAllowFloor, concreteDryBearing_MPa) : pAllowFloor)
+    : concreteDryBearing_MPa;
+  const mode1UlsLimit_MPa = concreteUlsBearing_MPa !== null
+    ? concreteUlsBearing_MPa
+    : (hasPAllow ? 1.5 * pAllowFloor : null);
 
-  const activeMode1CheckVal = (calcModel === 'pe' && peData && !plateEnabled)
+  const activeMode1CheckVal = (hasPeActive && !plateEnabled)
     ? rigidPatch_uls_MPa
     : contactPressure_mean_MPa;
-  const isMode1Pass = (activeMode1CheckVal <= mode1Limit_MPa) && (contactPressure_uls_MPa <= mode1UlsLimit_MPa);
-  const isMode1MaxPass = contactPressure_max_MPa <= mode1Limit_MPa;
+  const isMode1Pass = (mode1Limit_MPa !== null && mode1UlsLimit_MPa !== null)
+    ? ((activeMode1CheckVal <= mode1Limit_MPa) && (contactPressure_uls_MPa <= mode1UlsLimit_MPa))
+    : null;
+  const isMode1MaxPass = mode1Limit_MPa !== null ? (contactPressure_max_MPa <= mode1Limit_MPa) : null;
 
-  // Mode 2: BS 8110-1 Cl. 3.7.7 Punching Shear + EN 1991-1-1 Qk Reference
+  // Mode 2: Punching Shear (BS 8110-1 Cl. 3.7.7 / EN 1992-1-1 Cl. 6.4) + EN 1991-1-1 Qk Reference
   const qkStaticLimit_kN = S2_DEFAULTS.qkStatic_kN;
   const qkPeakLimit_kN = S2_DEFAULTS.qkPeak_kN;
   const qkStaticVal_kN = isPosNum(maxForkStatic_kN) ? maxForkStatic_kN : (isPosNum(maxWheelStatic_kN) ? maxWheelStatic_kN : 0);
-  const qkPeakVal_kN = (calcModel === 'pe' && peData) ? peData.govWheelPeak_kN : maxForkLoad_kN;
+  const qkPeakVal_kN = hasPeActive ? peData.govWheelPeak_kN : maxForkLoad_kN;
   const isQkStaticPass = qkStaticVal_kN <= qkStaticLimit_kN;
   const isQkPeakPass = qkPeakVal_kN <= qkPeakLimit_kN;
   const isMode2QkPass = (plateEnabled && isRigid) ? true : (isQkStaticPass && isQkPeakPass);
 
-  // Mode 2 Cl. 3.7.7 Single-Wheel & Overlap Checks (d_v = 130 mm)
   const punchPatchW_mm = (plateEnabled && isRigid) ? Beff : rigidPatchW_mm;
   const punchPatchL_mm = (plateEnabled && isRigid) ? plateContactL : rigidPatchL_mm;
   const shearWheelLoad_kN = (plateEnabled && isRigid) ? peakSupportLoad_kN : rigidWheel_kN;
@@ -391,33 +425,48 @@ function evaluateSlabChecks({
     a1_mm: punchPatchW_mm,
     a2_mm: punchPatchL_mm,
     d_mm: effectiveDSlab,
-    f_ck: concrete ? concrete.f_ck : 25,
+    f_ck: fckVal,
     f_cu: fcuVal,
     rho_l: effectiveRhoL,
     code: designCode,
     beta: 1.0
   });
 
-  // Adjacent two-wheel overlapping 1.5d perimeter u_overlap = 1,720 mm
-  const u_overlap_mm = effectiveDSlab ? (2.0 * (rigidPatchL_mm + 3.0 * effectiveDSlab) + 2.0 * (60 + 3.0 * effectiveDSlab)) : null;
+  // Adjacent two-wheel overlapping perimeter (3.0d in BS 8110 -> u=1,720 mm @ 60x20; 4.0d in EC2)
+  const perimFactor = designCode === 'EC2' ? 2.0 : 1.5;
+  const overlapPatchW_mm = (calcModel === 'report' || peUse60x20Patch) ? 60 : (governing.width || 60);
+  const u_overlap_mm = effectiveDSlab
+    ? (2.0 * (rigidPatchL_mm + 2.0 * perimFactor * effectiveDSlab) + 2.0 * (overlapPatchW_mm + 2.0 * perimFactor * effectiveDSlab))
+    : null;
   const v_overlap_MPa = (effectiveDSlab && u_overlap_mm) ? ((2.0 * F_ult_wheel_N) / (u_overlap_mm * effectiveDSlab)) : null;
   const halfVc_MPa = punch.v_Rd_c !== null ? (0.5 * punch.v_Rd_c) : null;
+  const perimLimit_MPa = punch.v_Rd_c !== null ? (designCode === 'EC2' ? punch.v_Rd_c : halfVc_MPa) : null;
 
-  const isMode2FacePass = (v_face_MPa !== null && punch.v_Rd_max !== null) ? (v_face_MPa <= punch.v_Rd_max) : true;
-  const isMode2PerimPass = (punch.v_Ed_1 !== null && halfVc_MPa !== null) ? (punch.v_Ed_1 <= halfVc_MPa) : true;
-  const isMode2Pass = (plateEnabled && isRigid)
-    ? (isMode2FacePass && punch.pass_u1 !== false)
-    : (calcModel === 'pe' ? (isMode2FacePass && isMode2PerimPass) : (isMode2FacePass && isMode2PerimPass && isMode2QkPass));
+  const isMode2FacePass = (v_face_MPa !== null && punch.v_Rd_max !== null) ? (v_face_MPa <= punch.v_Rd_max) : null;
+  const isMode2PerimPass = (punch.v_Ed_1 !== null && perimLimit_MPa !== null) ? (punch.v_Ed_1 <= perimLimit_MPa) : null;
+
+  let isMode2Pass = null;
+  if (hasHSlab) {
+    if (plateEnabled && isRigid) {
+      if (isMode2FacePass === false || punch.pass_u1 === false) isMode2Pass = false;
+      else if (isMode2FacePass === true && punch.pass_u1 === true) isMode2Pass = true;
+    } else {
+      const qkFail = !hasPeActive && isMode2QkPass === false;
+      if (isMode2FacePass === false || isMode2PerimPass === false || qkFail) isMode2Pass = false;
+      else if (isMode2FacePass === true && isMode2PerimPass === true && (hasPeActive || isMode2QkPass === true)) isMode2Pass = true;
+      else if (isMode2FacePass === null && isMode2PerimPass === null && !qkFail) isMode2Pass = null;
+    }
+  }
 
   const isSpreadOK = plateEnabled
     ? (hasHSlab ? (isRigid && B_plate >= B_code_min) : null)
     : false;
-  const shearTopW_mm = (plateEnabled && !isPlateUndersized) ? Beff : governing.patchW_mm;
+  const shearTopW_mm = (plateEnabled && isRigid) ? Beff : governing.patchW_mm;
   const bottomSpread_mm = hasHSlab ? (shearTopW_mm + 2 * h_mm) : null;
 
-  // Mode 3: Bending, Shear, BRC B7 Rebar Check & Deflection (L = 2.80 m / Span L)
-  const w_DL_kPa = (hSlab_m * 24.0) + (meLoadOn ? S2_DEFAULTS.meHanging_kPa : 0.0);
-  const M_DL_kNm = hasSpanL ? (w_DL_kPa * spanL * spanL) / 8.0 : null;
+  // Mode 3: Bending, Shear, Flexural Rebar Check & Deflection
+  const w_DL_kPa = hasHSlab ? ((hSlab_m * 24.0) + (meLoadOn ? S2_DEFAULTS.meHanging_kPa : 0.0)) : null;
+  const M_DL_kNm = (hasSpanL && w_DL_kPa !== null) ? (w_DL_kPa * spanL * spanL) / 8.0 : null;
   const M_UDL_benchmark = (hasSpanL && hasUdlLimit) ? (udlLimit_kPa * 1.0 * spanL * spanL) / 8.0 : null;
   const V_UDL_benchmark = (hasSpanL && hasUdlLimit) ? (udlLimit_kPa * 1.0 * spanL) / 2.0 : null;
 
@@ -434,11 +483,13 @@ function evaluateSlabChecks({
   let beam = null;
   let beamAlt = null;
   let deflection = null;
+  let peFeaUsed = false;
 
-  if (dFlex_mm && zMax_mm) {
-    M_ult_kNm = (0.87 * fy_MPa * asProv_mm2_m * zMax_mm) / 1e6; // 18.50 kNm/m on BRC B7
+  if (dFlex_mm && zMax_mm && hasAsProv) {
+    M_ult_kNm = (0.87 * safeFy * effectiveAsProv * zMax_mm) / 1e6;
   }
 
+  let sweepDeflLoads = null;
   if (hasSpanL && mode3Spec) {
     const buildBeamLoads = (mode) => mode3Spec.rawLoads.map((ld) => {
       let be_m;
@@ -447,8 +498,9 @@ function evaluateSlabChecks({
       } else if (mode === 'bs8110') {
         be_m = round2(ld.b_skate_m + 2.4 * ld.x_m * Math.max(0, 1.0 - ld.x_m / spanL));
       } else {
-        be_m = round2(ld.b_skate_m + 2.0 * hSlab_m);
+        be_m = round2(ld.b_skate_m + (hasHSlab ? 2.0 * hSlab_m : 0.0));
       }
+      be_m = Math.max(0.25, be_m);
       return {
         ...ld,
         be_m,
@@ -467,46 +519,7 @@ function evaluateSlabChecks({
     b_e_governing = midLoad ? midLoad.be_m : 1.0;
     M_raw_max = M_imposed_max * b_e_governing;
     bendingOrientation = beMode === 'bs8110' ? 'BS 8110 Cl. 3.5.2.2' : '45° Dispersion';
-
-    if (calcModel === 'pe' && peData && peData.feaMdes_kNm) {
-      M_des_kNm = peData.feaMdes_kNm;
-    } else if (M_DL_kNm !== null) {
-      M_des_kNm = 1.4 * M_DL_kNm + 1.6 * M_imposed_max;
-    }
-
-    if (M_des_kNm !== null && dFlex_mm) {
-      K_flex = (M_des_kNm * 1e6) / (fcuVal * 1000.0 * dFlex_mm * dFlex_mm);
-      const leverArmRaw = dFlex_mm * (0.5 + Math.sqrt(Math.max(0.0, 0.25 - K_flex / 0.9)));
-      z_flex_mm = Math.min(zMax_mm, leverArmRaw);
-      As_req_mm2_m = (M_des_kNm * 1e6) / (0.87 * fy_MPa * z_flex_mm);
-    }
-
-    // Serviceability Deflection (BS 8110-1 Part 2)
-    const Ec_MPa = 20000 + 200 * fcuVal;
-    const I_mm4 = (1000.0 * Math.pow(h_mm, 3)) / 12.0;
-    const EI_kNm2 = (Ec_MPa * 1e3) * (I_mm4 * 1e-12); // 7,312.5 kNm^2 on 150 mm, C25/30
-    const delta_DL_mm = ((5.0 * w_DL_kPa * Math.pow(spanL, 4)) / (384.0 * EI_kNm2)) * 1000.0;
-    let delta_LL_mm = 0;
-    beam.activeLoads.forEach((ld) => {
-      const a = Math.min(ld.x_m, spanL - ld.x_m);
-      delta_LL_mm += ((ld.pEff_kNm * a * (3.0 * spanL * spanL - 4.0 * a * a)) / (48.0 * EI_kNm2)) * 1000.0;
-    });
-    const delta_total_mm = delta_DL_mm + delta_LL_mm;
-    const limitLL_mm = (spanL * 1000.0) / 500.0;
-    const limitTotal_mm = (spanL * 1000.0) / 250.0;
-    deflection = {
-      Ec_MPa,
-      I_mm4,
-      EI_kNm2,
-      delta_DL_mm,
-      delta_LL_mm,
-      delta_total_mm,
-      limitLL_mm,
-      limitTotal_mm,
-      isLLPass: delta_LL_mm <= limitLL_mm,
-      isTotalPass: delta_total_mm <= limitTotal_mm,
-      isPass: (delta_LL_mm <= limitLL_mm) && (delta_total_mm <= limitTotal_mm)
-    };
+    sweepDeflLoads = beam.activeLoads;
   } else if (hasSpanL) {
     M_imposed_max = 0;
     M_raw_max = 0;
@@ -530,6 +543,7 @@ function evaluateSlabChecks({
           if (mStrip > M_imposed_max) {
             M_imposed_max = mStrip; M_raw_max = res.M_max_kNm; b_e_governing = b_e;
             bendingOrientation = 'Longitudinal';
+            sweepDeflLoads = layout.map((c) => ({ x_m: c.x + shift, pEff_kNm: c.P / b_e })).filter((l) => l.x_m > 1e-6 && l.x_m < spanL - 1e-6);
           }
         }
       }
@@ -549,6 +563,7 @@ function evaluateSlabChecks({
             if (mStrip > M_imposed_max) {
               M_imposed_max = mStrip; M_raw_max = res.M_max_kNm; b_e_governing = b_e;
               bendingOrientation = grp.label;
+              sweepDeflLoads = grp.list.map((c) => ({ x_m: c.x + shift, pEff_kNm: c.P / b_e })).filter((l) => l.x_m > 1e-6 && l.x_m < spanL - 1e-6);
             }
           }
         }
@@ -562,6 +577,7 @@ function evaluateSlabChecks({
           if (mStrip > M_imposed_max) {
             M_imposed_max = mStrip; M_raw_max = res.M_max_kNm; b_e_governing = b_e;
             bendingOrientation = 'Transverse';
+            sweepDeflLoads = layout.map((c) => ({ x_m: c.y + shift, pEff_kNm: c.P / b_e })).filter((l) => l.x_m > 1e-6 && l.x_m < spanL - 1e-6);
           }
         }
       }
@@ -569,38 +585,115 @@ function evaluateSlabChecks({
     V_imposed_max = M_imposed_max > 0 ? (M_imposed_max * 4.0) / spanL : 0;
   }
 
-  const isMode3MomentPass = (M_des_kNm !== null && M_ult_kNm !== null)
-    ? (M_des_kNm <= M_ult_kNm)
-    : ((M_imposed_max !== null && M_UDL_benchmark !== null) ? (M_imposed_max <= M_UDL_benchmark) : null);
-  const isMode3RebarPass = (As_req_mm2_m !== null) ? (As_req_mm2_m <= asProv_mm2_m) : true;
+  if (hasSpanL && M_imposed_max !== null) {
+    if (hasPeActive && peFeaAllowed && peData.feaMdes_kNm) {
+      M_des_kNm = peData.feaMdes_kNm;
+      peFeaUsed = true;
+    } else if (M_DL_kNm !== null) {
+      M_des_kNm = gammaDL * M_DL_kNm + gammaLL * M_imposed_max;
+    }
+
+    if (M_des_kNm !== null && dFlex_mm && concrete) {
+      const fFlexComp = designCode === 'EC2' ? fckVal : fcuVal;
+      const kDenom = designCode === 'EC2' ? 1.134 : 0.9;
+      K_flex = (M_des_kNm * 1e6) / (fFlexComp * 1000.0 * dFlex_mm * dFlex_mm);
+      const leverArmRaw = dFlex_mm * (0.5 + Math.sqrt(Math.max(0.0, 0.25 - K_flex / kDenom)));
+      z_flex_mm = Math.min(zMax_mm, leverArmRaw);
+      As_req_mm2_m = (M_des_kNm * 1e6) / (0.87 * safeFy * z_flex_mm);
+    }
+
+    // Serviceability Deflection (requires known slab h, span L, and concrete grade)
+    if (hasHSlab && w_DL_kPa !== null && concrete) {
+      const Ec_MPa = designCode === 'EC2'
+        ? (22000.0 * Math.pow((fckVal + 8.0) / 10.0, 0.3))
+        : (20000.0 + 200.0 * fcuVal);
+      const I_mm4 = (1000.0 * Math.pow(h_mm, 3)) / 12.0;
+      const EI_kNm2 = (Ec_MPa * 1e3) * (I_mm4 * 1e-12);
+      const delta_DL_mm = ((5.0 * w_DL_kPa * Math.pow(spanL, 4)) / (384.0 * EI_kNm2)) * 1000.0;
+      let delta_LL_mm = 0;
+      (sweepDeflLoads || []).forEach((ld) => {
+        const a = Math.min(ld.x_m, spanL - ld.x_m);
+        delta_LL_mm += ((ld.pEff_kNm * a * (3.0 * spanL * spanL - 4.0 * a * a)) / (48.0 * EI_kNm2)) * 1000.0;
+      });
+      const delta_total_mm = delta_DL_mm + delta_LL_mm;
+      const limitLL_mm = (spanL * 1000.0) / 500.0;
+      const limitTotal_mm = (spanL * 1000.0) / 250.0;
+
+      const f_ctm = 0.3 * Math.pow(fckVal, 2 / 3);
+      const M_cr_kNm = (f_ctm * 1000.0 * h_mm * h_mm) / 6e6;
+      const M_ser_kNm = M_DL_kNm + M_imposed_max;
+      const isCrackedNote = M_ser_kNm > M_cr_kNm;
+      const isYielded = (M_des_kNm !== null && M_ult_kNm !== null && M_des_kNm > M_ult_kNm);
+
+      const isLLPass = !isYielded && (delta_LL_mm <= limitLL_mm);
+      const isTotalPass = !isYielded && (delta_total_mm <= limitTotal_mm);
+      deflection = {
+        Ec_MPa,
+        I_mm4,
+        EI_kNm2,
+        delta_DL_mm,
+        delta_LL_mm,
+        delta_total_mm,
+        limitLL_mm,
+        limitTotal_mm,
+        M_cr_kNm,
+        M_ser_kNm,
+        isCrackedNote,
+        isYielded,
+        isLLPass,
+        isTotalPass,
+        isPass: isLLPass && isTotalPass
+      };
+    }
+  }
+
+  let isMode3MomentPass = null;
+  if (hasSpanL && M_imposed_max !== null) {
+    if (M_des_kNm !== null && M_ult_kNm !== null) {
+      isMode3MomentPass = M_des_kNm <= M_ult_kNm;
+    } else if (!hasAsProv && M_UDL_benchmark !== null) {
+      // If user left rebar unknown, evaluate live imposed moment vs UDL floor benchmark
+      isMode3MomentPass = M_imposed_max <= M_UDL_benchmark;
+    }
+  }
+  const isMode3RebarPass = (As_req_mm2_m !== null && effectiveAsProv !== null)
+    ? (As_req_mm2_m <= effectiveAsProv)
+    : null;
   const isMode3ShearPass = (V_imposed_max !== null && V_UDL_benchmark !== null)
     ? (V_imposed_max <= V_UDL_benchmark)
     : null;
-  const isMode3Pass = (isMode3MomentPass !== null)
-    ? (isMode3MomentPass && isMode3RebarPass)
-    : null;
+
+  let isMode3Pass = null;
+  if (isMode3MomentPass !== null) {
+    isMode3Pass = isMode3RebarPass !== null
+      ? (isMode3MomentPass && isMode3RebarPass)
+      : isMode3MomentPass;
+  }
 
   const isDeflectionPass = deflection ? deflection.isPass : null;
-  const gates = [isUdlPass, isMode1Pass, isMode2Pass, isMode3Pass, isDeflectionPass];
+  const gates = [isUdlPass, isMode1Pass, isMode2Pass, isMode3Pass, isDeflectionPass, isPlatePass];
   const allPass = gates.some((g) => g === false) ? false : gates.every((g) => g === true) ? true : null;
 
   return {
-    hasHSlab, effectiveDSlab, dFlex_mm, zMax_mm, asProv_mm2_m, fy_MPa, hasRhoL, hasSpanL, hasPAllow,
+    hasHSlab, effectiveDSlab, dFlex_mm, zMax_mm,
+    asProv_mm2_m: effectiveAsProv, fy_MPa: safeFy, cover_mm: safeCover, barDia_mm: safeBarDia,
+    hasAsProv, hasRhoL, hasSpanL, hasPAllow,
     singlePlateMass, udl_kPa, udl_ton, udlLimit_kPa, udlLimit_ton,
-    isSkidUdlPass, overallArea_m2, overallUdl_kPa, overallAllow_kN, isOverallUdlPass, isUdlPass,
-    gammaULS, B_code_min, t_req, isRigid, isCurling, isPlateUndersized, Beff, shearTopW_mm,
+    isSkidUdlPass, useOverallActive, overallArea_m2: effectiveOverallArea, overallUdl_kPa, overallAllow_kN, isOverallUdlPass, isUdlPass,
+    gammaDL, gammaLL, gammaULS, B_code_min, t_req, isRigid, isCurling, isPlateUndersized, isPlatePass, Beff, shearTopW_mm,
     contactPressure_static_mean_MPa, contactPressure_mean_MPa, contactPressure_max_MPa, contactPressure_uls_MPa,
     rigidPatchW_mm, rigidPatchL_mm, rigidPatchArea_mm2, rigidPatch_unfactored_MPa, rigidPatch_uls_MPa,
-    concreteDryBearing_MPa, concreteUlsBearing_MPa, mode1Limit_MPa, mode1UlsLimit_MPa, isMode1MaxPass,
+    concreteDryBearing_MPa, concreteUlsBearing_MPa, mode1Limit_MPa, mode1UlsLimit_MPa, isMode1Pass, isMode1MaxPass,
     qkStaticLimit_kN, qkPeakLimit_kN, qkStaticVal_kN, qkPeakVal_kN,
     isQkStaticPass, isQkPeakPass, isMode2QkPass,
-    punch, F_ult_wheel_N, P_face_mm, v_face_MPa, u_overlap_mm, v_overlap_MPa, halfVc_MPa,
+    punch, F_ult_wheel_N, P_face_mm, v_face_MPa, u_overlap_mm, v_overlap_MPa, halfVc_MPa, perimLimit_MPa,
     isMode2FacePass, isMode2PerimPass,
     shearLoad_ULS_N: F_ult_wheel_N, bottomSpread_mm, isSpreadOK,
     w_DL_kPa, M_DL_kNm, M_UDL_benchmark, V_UDL_benchmark, M_imposed_max, V_imposed_max,
     M_des_kNm, M_ult_kNm, K_flex, z_flex_mm, As_req_mm2_m,
     M_raw_max, b_e_governing, bendingOrientation, beam, beamAlt, beMode, deflection,
-    isMode1Pass, isMode2Pass, isMode3MomentPass, isMode3RebarPass, isMode3ShearPass, isMode3Pass, isDeflectionPass, allPass
+    peFeaUsed, peNote,
+    isMode2Pass, isMode3MomentPass, isMode3RebarPass, isMode3ShearPass, isMode3Pass, isDeflectionPass, allPass
   };
 }
 
@@ -680,9 +773,10 @@ export function runPhysicsCalculations(inputs) {
     followerUnitWeight, nFollowerWheels, dFollower, wFollower, matKey, shoreA, nuPU = null,
     platL = 3.80, platW = 2.20, skateBiasPct,
     plateEnabled, B_plate, L_plate, t_plate, plateMatKey,
-    pAllowFloor, hSlab, dSlab, concreteGradeKey, rhoL, designCode,
+    pAllowFloor, hSlab, dSlab, concreteGradeKey, rhoL, designCode = 'BS8110',
     spanL, udlLimit_kPa = CONFIRMED_UDL_KPA, beMode = 'bs8110',
-    calcModel = 'report', meLoadOn = false, spanAlign = 'transverse3',
+    calcModel = 'general', meLoadOn = false, spanAlign = 'transverse3',
+    overallArea_m2 = null, asProv_mm2_m = null, fy_MPa = null, cover_mm = 20, barDia_mm = 7,
     activeSetup
   } = inputs;
 
@@ -693,7 +787,7 @@ export function runPhysicsCalculations(inputs) {
 
   const poweredSpec = POWERED_MODELS[poweredModelKey] || POWERED_MODELS['TS-10T'];
   const followerSpec = CATALOG_MODELS[followerModelKey] || null;
-  const concrete = (concreteGradeKey && CONCRETE_GRADES[concreteGradeKey]) || CONCRETE_GRADES['C25/30'];
+  const concrete = (concreteGradeKey && CONCRETE_GRADES[concreteGradeKey]) ? CONCRETE_GRADES[concreteGradeKey] : null;
   const plateMat = PLATE_MAT_DATA[plateMatKey] || PLATE_MAT_DATA.ss400;
 
   const phiDynamic = 1.20;
@@ -717,6 +811,17 @@ export function runPhysicsCalculations(inputs) {
 
   // Report vs PE J2-ANA-1-1 Reaction Data
   let peData = null;
+  let peNote = null;
+  const peFeaAllowed = Boolean(
+    calcModel === 'pe' &&
+    activeSetup === 3 &&
+    isPosNum(hSlab) && Math.abs(hSlab - 150) < 1 &&
+    isPosNum(spanL) && Math.abs(spanL - 2.80) < 0.05 &&
+    beMode === 'bs8110' &&
+    designCode === 'BS8110' &&
+    !meLoadOn
+  );
+
   if (calcModel === 'pe') {
     if (activeSetup === 1) {
       const peScale = grossWeight_kN / 77.8914;
@@ -726,6 +831,7 @@ export function runPhysicsCalculations(inputs) {
         reactions: [40.0 * peScale, 40.0 * peScale],
         feaMdes_kNm: null
       };
+      peNote = 'PE J2-ANA-1-1 benchmark active for 2-Skate (20.0 kN peak wheel scaled; Mode 3 uses live span solver).';
     } else if (activeSetup === 3) {
       const peScale = grossWeight_kN / 81.2268;
       const r = PE_BENCHMARK.reactions6_kN;
@@ -740,6 +846,11 @@ export function runPhysicsCalculations(inputs) {
         feaMdes_kNm: PE_BENCHMARK.mode3FeaMdes_kNm * peScale,
         feaAsReq_mm2: PE_BENCHMARK.mode3FeaAsReq_mm2 * peScale
       };
+      peNote = peFeaAllowed
+        ? 'PE J2-ANA-1-1 FEA benchmark active (h = 150 mm, L = 2.80 m, BS 8110, no +1 kPa M&E).'
+        : 'PE frame reactions (Mode 1–2) active; Mode 3 switched to live analytical beam solver because slab/span/code or M&E differs from PE 150 mm / 2.80 m FEA baseline.';
+    } else {
+      peNote = `PE J2-ANA-1-1 only defines 2-Skate and 6-Skate benchmarks — using general analytical solver for ${totalSkates}-Skate rig.`;
     }
   }
 
@@ -770,6 +881,13 @@ export function runPhysicsCalculations(inputs) {
     chassisW: poweredSpec.chassisW,
     chassisL: poweredSpec.chassisL
   });
+
+  if (calcModel === 'pe' && peData && activeSetup === 1) {
+    powEval.peakWheel_kN = peData.govWheelPeak_kN;
+    powEval.peakFork_kN = peData.govWheelPeak_kN;
+    powEval.hertz = hertzLineContact(peData.govWheelPeak_kN * 1000, poweredSpec.dia, poweredSpec.width, 'pu', poweredSpec.shoreA, nuPU);
+    powEval.patchL_mm = Math.max(50, powEval.hertz.contactWidth_mm);
+  }
 
   let folEval = null;
   if (numFollowers > 0) {
@@ -810,33 +928,58 @@ export function runPhysicsCalculations(inputs) {
     poweredSpec.chassisW, followerSpec ? followerSpec.chassisW : 520
   );
 
-  // Mode 3 Governing Span Line-up ('transverse3' conservative 0.30/1.40/2.50 m envelope or 'longitudinal' CAD rails)
+  // Mode 3 Governing Span Line-up ('transverse3' conservative envelope or 'longitudinal' full-rig axle stations)
   let mode3Spec = null;
   if (isPosNum(spanL)) {
     const midX = spanL / 2.0;
-    const halfSpanSide = plat.width / 2.0; // 1.10 m on 3.80 x 2.20 m
-    const powWidth_m = poweredSpec.chassisW / 1000.0; // 0.60 m for TS-10T
-    const psvWidth_m = followerSpec ? (followerSpec.chassisW / 1000.0) : 0.52; // 0.52 m for CRQ-8
-    const psvBeFixed_m = (followerSpec && followerSpec.series === 'SRS') ? (followerSpec.beFallback_m || 1.00) : null;
-    const fSkate = round2(nominalSkateLoad_kN); // 13.54 kN in rev.00.1, 38.95 kN in Preset 1
+    const halfSpanSide = plat.width / 2.0;
+    const powWidth_m = poweredSpec.chassisW / 1000.0;
+    const psvWidth_m = followerSpec ? (followerSpec.chassisW / 1000.0) : 0.52;
+    const psvBeFixed_m = (calcModel === 'report' && followerSpec && followerSpec.series === 'SRS')
+      ? (followerSpec.beFallback_m || 1.00)
+      : null;
+    const fSkate = (calcModel === 'report' || calcModel === 'pe') ? round2(nominalSkateLoad_kN) : nominalSkateLoad_kN;
     const rawLoads = [];
 
-    if (activeSetup === 1) {
+    if (spanAlign === 'longitudinal') {
+      // Group actual activeSetup coordinates by X-axle station so 100% of rig mass is preserved on every setup
+      const shiftX = (spanL - plat.length) / 2.0;
+      const stations = [];
+      baseCoords.forEach((c, idx) => {
+        const hit = stations.find((st) => Math.abs(st.rawX - c.x) < 0.05);
+        const tag = c.role === 'frontPwr' || idx === 0 ? 'P1' : (c.role === 'rearPwr' || idx === 1 ? 'P2' : 'Axle');
+        if (hit) {
+          hit.count += 1;
+          hit.hasPowered = hit.hasPowered || (idx < 2);
+        } else {
+          stations.push({ rawX: c.x, count: 1, tag, hasPowered: idx < 2 });
+        }
+      });
+      stations.sort((a, b) => a.rawX - b.rawX);
+      let midIdx = 0;
+      let bestDist = Infinity;
+      stations.forEach((st, i) => {
+        const xm = st.rawX + shiftX;
+        const d = Math.abs(xm - midX);
+        if (d < bestDist) { bestDist = d; midIdx = i; }
+      });
+      stations.forEach((st, i) => {
+        const lbl = st.count > 1 ? `${st.count}× Follower` : (st.hasPowered ? (poweredModelKey || 'TS-10T') : 'Follower');
+        const id = st.hasPowered ? st.tag : `F${i + 1}`;
+        rawLoads.push({
+          id,
+          label: lbl,
+          x_m: st.rawX + shiftX,
+          P_kN: st.count * fSkate,
+          b_skate_m: plat.width,
+          isPrimaryMid: i === midIdx
+        });
+      });
+    } else if (activeSetup === 1) {
       rawLoads.push({
-        id: 'P1', label: 'TS-10T', x_m: midX, P_kN: fSkate,
+        id: 'P1', label: poweredModelKey || 'TS-10T', x_m: midX, P_kN: fSkate,
         b_skate_m: powWidth_m, isPrimaryMid: true
       });
-    } else if (spanAlign === 'longitudinal') {
-      // Center longitudinal platform (3.80 m) onto span L
-      const shiftX = (spanL - plat.length) / 2.0;
-      const frontPsvX = Math.min(plat.length * 0.42, 0.93) + shiftX;
-      const rearPsvX = Math.max(plat.length * 0.58, plat.length - 0.65) + shiftX;
-      rawLoads.push(
-        { id: 'P1', label: 'TS-10T', x_m: 0.30 + shiftX, P_kN: fSkate, b_skate_m: plat.width },
-        { id: 'C1+C2', label: '2× CRQ-8', x_m: frontPsvX, P_kN: 2 * fSkate, b_skate_m: plat.width, isPrimaryMid: true },
-        { id: 'C3+C4', label: '2× CRQ-8', x_m: rearPsvX, P_kN: 2 * fSkate, b_skate_m: plat.width },
-        { id: 'P2', label: 'TS-10T', x_m: (plat.length - 0.30) + shiftX, P_kN: fSkate, b_skate_m: plat.width }
-      );
     } else if (activeSetup === 2) {
       rawLoads.push({
         id: 'F1', label: 'Follower', x_m: midX - halfSpanSide, P_kN: fSkate,
@@ -866,6 +1009,8 @@ export function runPhysicsCalculations(inputs) {
     mode3Spec = { rawLoads };
   }
 
+  const peUse60x20Patch = Boolean(calcModel === 'pe' && peData && activeSetup === 3);
+
   const slab = evaluateSlabChecks({
     plat, grossMass, grossWeight_kN, phiDynamic,
     peakSupportLoad_kN: peakSkateLoad_kN,
@@ -877,7 +1022,13 @@ export function runPhysicsCalculations(inputs) {
     plateEnabled, B_plate, L_plate, t_plate, plateMat,
     pAllowFloor, hSlab, dSlab, concrete, rhoL, designCode, spanL, udlLimit_kPa,
     baseCoords, beMode, mode3Spec,
-    calcModel, meLoadOn, peData
+    calcModel, meLoadOn, peData, peFeaAllowed, peUse60x20Patch, peNote,
+    useOverallUdl: true,
+    overallArea_m2,
+    asProv_mm2_m,
+    fy_MPa,
+    cover_mm,
+    barDia_mm
   });
 
   return {
@@ -911,8 +1062,9 @@ export function runMobileBaseCalculations(inputs) {
     casterBiasPct,
     phiDynamic = 1.30,
     plateEnabled, B_plate, L_plate, t_plate, plateMatKey,
-    pAllowFloor, hSlab, dSlab, concreteGradeKey, rhoL, designCode,
-    spanL, udlLimit_kPa = CONFIRMED_UDL_KPA
+    pAllowFloor, hSlab, dSlab, concreteGradeKey, rhoL, designCode = 'BS8110',
+    spanL, udlLimit_kPa = CONFIRMED_UDL_KPA,
+    asProv_mm2_m = null, fy_MPa = null, cover_mm = 20, barDia_mm = 7
   } = inputs;
 
   const safePlatL = isPosNum(platL) ? Math.max(0.90, platL) : 3.80;
@@ -953,6 +1105,8 @@ export function runMobileBaseCalculations(inputs) {
     peakSkate_kN: peakCasterLoad_kN,
     peakFork_kN: peakCasterLoad_kN,
     peakWheel_kN: peakWheelLoad_kN,
+    width: wCaster,
+    forkSpanW_mm,
     hertzStatic,
     hertz,
     patchW_mm,
@@ -973,7 +1127,13 @@ export function runMobileBaseCalculations(inputs) {
     governing,
     plateEnabled, B_plate, L_plate, t_plate, plateMat,
     pAllowFloor, hSlab, dSlab, concrete, rhoL, designCode, spanL, udlLimit_kPa,
-    baseCoords, useOverallUdl: false
+    baseCoords,
+    calcModel: 'general',
+    useOverallUdl: false,
+    asProv_mm2_m,
+    fy_MPa,
+    cover_mm,
+    barDia_mm
   });
 
   return {

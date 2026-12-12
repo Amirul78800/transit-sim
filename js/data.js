@@ -1,3 +1,5 @@
+export const APP_VERSION = '2.0.0';
+
 // Physical Constants & Platform Geometry
 export const PLATFORM_PRESETS = {
   '3.80x2.20': { length: 3.80, width: 2.20, label: '3.80 × 2.20 m' },
@@ -125,4 +127,72 @@ export const CASTER_PRESETS = {
   'HD-150': { name: 'Ø150 × 50 mm Heavy Caster', dia: 150, width: 50, unitMass: 18 },
   'HD-200': { name: 'Ø200 × 50 mm Heavy Caster', dia: 200, width: 50, unitMass: 24 },
   'HD-250': { name: 'Ø250 × 60 mm Super-Heavy Caster', dia: 250, width: 60, unitMass: 34 }
+};
+
+// Rebar Presets (per 1.0 m slab strip)
+export const REBAR_PRESETS = {
+  A142:    { label: 'BRC A142 (142 mm²/m)', asProv_mm2_m: 142, barDia_mm: 6 },
+  A252:    { label: 'BRC A252 (252 mm²/m)', asProv_mm2_m: 252, barDia_mm: 8 },
+  B7:      { label: 'BRC Mesh B7 (385 mm²/m)', asProv_mm2_m: 385, barDia_mm: 7 },
+  T10_150: { label: 'H10 @ 150 c/c (523 mm²/m)', asProv_mm2_m: 523, barDia_mm: 10 }
+};
+
+// Reference Case Study Presets (Separated from General Calculator defaults)
+export const CASE_STUDY_PRESETS = {
+  s2_rev00_1: {
+    label: 'Pentamaster Level 2 S2 Slab (rev.00.1)',
+    activeSetup: 3,
+    calcModel: 'report',
+    platL: 3.80,
+    platW: 2.20,
+    overallArea_m2: 16.06,
+    mPnm: 6000,
+    mBase: 1500,
+    addLoadPerFollower: 0,
+    poweredModelKey: 'TS-10T',
+    followerModelKey: 'CRQ-8',
+    skateBiasPct: 20,
+    nuPU: 0.49,
+    concreteGradeKey: 'C25/30',
+    hSlab: 150,
+    cover_mm: 20,
+    asProv_mm2_m: 385,
+    fy_MPa: 460,
+    barDia_mm: 7,
+    spanL: 2.80,
+    udlLimit_kPa: 7.50,
+    pAllowFloor: 12.0,
+    designCode: 'BS8110',
+    beMode: 'bs8110',
+    spanAlign: 'transverse3',
+    meLoadOn: false
+  },
+  s2_pe_j2: {
+    label: 'Pentamaster Level 2 S2 Slab (PE J2-ANA-1-1)',
+    activeSetup: 3,
+    calcModel: 'pe',
+    platL: 3.80,
+    platW: 2.20,
+    overallArea_m2: 16.06,
+    mPnm: 6000,
+    mBase: 1500,
+    addLoadPerFollower: 0,
+    poweredModelKey: 'TS-10T',
+    followerModelKey: 'CRQ-8',
+    skateBiasPct: 20,
+    nuPU: 0.49,
+    concreteGradeKey: 'C25/30',
+    hSlab: 150,
+    cover_mm: 20,
+    asProv_mm2_m: 385,
+    fy_MPa: 460,
+    barDia_mm: 7,
+    spanL: 2.80,
+    udlLimit_kPa: 7.50,
+    pAllowFloor: 12.0,
+    designCode: 'BS8110',
+    beMode: 'bs8110',
+    spanAlign: 'transverse3',
+    meLoadOn: false
+  }
 };

@@ -41,7 +41,7 @@ export function renderLoadTree(container, res) {
         <div class="tree-leaf">STATIC WHEEL<strong>${powWheelStatic.toFixed(2)} kN</strong></div>
         <div class="tree-leaf">PEAK WHEEL<strong>${powWheelPeak.toFixed(2)} kN</strong></div>
         <div class="tree-leaf">HERTZ (STAT / PEAK)<strong>${powPmeanStat.toFixed(2)} / ${powPmeanPeak.toFixed(2)} MPa</strong></div>
-        <div class="tree-leaf">1.6× ULS HERTZ<strong>${(powPmeanPeak * res.gammaULS).toFixed(2)} MPa</strong></div>
+        <div class="tree-leaf">${res.gammaULS.toFixed(2)}× ULS HERTZ<strong>${(powPmeanPeak * res.gammaULS).toFixed(2)} MPa</strong></div>
       </div>
     </div>
   `;
@@ -67,7 +67,7 @@ export function renderLoadTree(container, res) {
           <div class="tree-leaf">WHEEL (STAT / PEAK)<strong>${folWheelStatic.toFixed(2)} / ${folWheelPeak.toFixed(2)} kN</strong></div>
           <div class="tree-leaf">FORK CONE (STAT / PEAK)<strong>${folForkStatic.toFixed(2)} / ${folForkPeak.toFixed(2)} kN</strong></div>
           <div class="tree-leaf">HERTZ (STAT / PEAK)<strong>${folPmeanStat.toFixed(2)} / ${folPmeanPeak.toFixed(2)} MPa</strong></div>
-          <div class="tree-leaf">1.6× ULS HERTZ<strong>${(folPmeanPeak * res.gammaULS).toFixed(2)} MPa</strong></div>
+          <div class="tree-leaf">${res.gammaULS.toFixed(2)}× ULS HERTZ<strong>${(folPmeanPeak * res.gammaULS).toFixed(2)} MPa</strong></div>
         </div>
       </div>
     `;
@@ -464,7 +464,7 @@ export function drawTopPlan(canvas, activeSetup, platLength, platWidth, nomLoad,
       const skates = [];
       const peR = extraOpts.peData && Array.isArray(extraOpts.peData.reactions) ? extraOpts.peData.reactions : null;
       if (activeSetup === 1) {
-        skates.push({ id: 'P1', x: skidX + edgePadX, y: cy, isPowered: true, customLoad_kN: peR ? peR[0] : undefined, isPeak: !peR });
+        skates.push({ id: 'P1', x: skidX + edgePadX, y: cy, isPowered: true, customLoad_kN: peR ? peR[0] : undefined, isPeak: true });
         skates.push({ id: 'P2', x: skidX + skidW_px - edgePadX, y: cy, isPowered: true, customLoad_kN: peR ? peR[1] : undefined, isPeak: false });
       } else if (activeSetup === 2) {
         skates.push({ id: 'P1', x: skidX + edgePadX, y: cy, isPowered: true });
@@ -762,6 +762,8 @@ export function renderAmrFormulaSteps(container, inputs, res) {
   const biasPct = (res.effectiveBias * 100).toFixed(0);
   const biasDec = res.effectiveBias.toFixed(2);
   const isPe = res.calcModel === 'pe' && !!res.peData;
+  const isEc2 = res.punch.code === 'EC2';
+  const perimLbl = res.punch.perimeterLabel || (isEc2 ? '2.0d' : '1.5d');
 
   // Block 1 values
   const grossExpr = res.numFollowers > 0
@@ -776,16 +778,21 @@ export function renderAmrFormulaSteps(container, inputs, res) {
   let eq13_14 = '';
   if (isPe && Array.isArray(res.peData.reactions)) {
     const r = res.peData.reactions;
-    const reactDesc = r.length >= 6
+    const is6Sk = r.length >= 6;
+    const reactDesc = is6Sk
       ? `Front Pwr <b>${r[0].toFixed(2)}</b>, 2&times;Front Psv <b>${r[2].toFixed(2)}</b>, 2&times;Rear Psv <b>${r[4].toFixed(2)}</b>, Rear Pwr <b>${r[1].toFixed(2)} kN</b>`
       : `P1 <b>${r[0].toFixed(2)}</b>, P2 <b>${(r[1] || r[0]).toFixed(2)} kN</b>`;
+    const maxR = Math.max(...r);
+    const whFormula = is6Sk
+      ? `<i>F</i><sub>wh,pk</sub> = ${maxR.toFixed(2)} &times; 0.35 &times; 1.20 = ${(maxR * 0.35 * 1.2).toFixed(2)} &rarr; <span class="eq-res">${res.peData.govWheelPeak_kN.toFixed(2)} kN/wheel</span> <small class="eq-note">(PE Governing Passive CRQ-8)</small>`
+      : `<i>F</i><sub>wh,pk</sub> = ${maxR.toFixed(2)} &times; 0.50 = <span class="eq-res">${res.peData.govWheelPeak_kN.toFixed(2)} kN/wheel</span> <small class="eq-note">(PE 2-Skate Governing Wheel)</small>`;
     eq13_14 = `
       <div class="eq-row">
         <span class="math"><b>PE (J2-ANA-1-1):</b> <i>W</i><sub>PE</sub> = <b>${res.peData.totalLoad_kN.toFixed(1)} kN</b> &rarr; Reactions: ${reactDesc}</span>
         <span class="eq-num"><span class="eq-card-ref">Card 1</span>(1.3)</span>
       </div>
       <div class="eq-row">
-        <span class="math"><i>F</i><sub>wh,pk</sub> = ${(Math.max(...r) * 0.35 * 1.2).toFixed(2)} &rarr; <span class="eq-res">${res.peData.govWheelPeak_kN.toFixed(2)} kN/wheel</span> <small class="eq-note">(PE Governing Wheel)</small></span>
+        <span class="math">${whFormula}</span>
         <span class="eq-num"><span class="eq-card-ref">Card 2</span>(1.4)</span>
       </div>`;
   } else {
@@ -814,7 +821,7 @@ export function renderAmrFormulaSteps(container, inputs, res) {
       ${eq14Fol}`;
   }
 
-  // Block 2 values (Gent + Hertz + Rigid Patch + 1.6x ULS)
+  // Block 2 values (Gent + Hertz + Rigid Patch + ULS)
   const govUnit = res.governing;
   const govLabel = res.governingIsPowered ? pName : fName;
   const secUnit = res.folEval ? (res.governingIsPowered ? res.folEval : res.powEval) : null;
@@ -845,91 +852,120 @@ export function renderAmrFormulaSteps(container, inputs, res) {
       <span class="eq-num">(2.1)</span>
     </div>`;
 
+  const lim1Str = res.mode1Limit_MPa != null ? `${res.mode1Limit_MPa.toFixed(1)} MPa` : 'Pending';
+  const ulsLim1Str = res.mode1UlsLimit_MPa != null ? `${res.mode1UlsLimit_MPa.toFixed(1)} MPa` : 'Pending';
+  const ulsLimLabel = isEc2 ? '<i>f</i><sub>cd</sub>' : '0.6<i>f</i><sub>cu</sub>';
+  const dryLimLabel = isEc2 ? '0.6<i>f</i><sub>ck</sub> / <i>P</i><sub>allow</sub>' : '0.4<i>f</i><sub>cu</sub> / <i>P</i><sub>allow</sub>';
+
   let hertzContactRow;
   if (inputs.plateEnabled && res.isRigid) {
     hertzContactRow = `
       <div class="eq-row">
-        <span class="math"><i>p</i><sub>plate</sub> = ${ffrac(`<i>F</i><sub>skate,pk</sub>`, `<i>B</i><sub>eff</sub> &middot; <i>L</i><sub>c</sub>`)} = ${ffrac(`${(res.peakSkateLoad_kN * 1000).toFixed(0)} N`, `${res.Beff.toFixed(0)} &times; ${Math.min(inputs.L_plate, Math.max(govUnit.chassisL, res.B_code_min || 0)).toFixed(0)} mm²`)} = <span class="eq-res ${passCls(res.isMode1Pass)}">${res.contactPressure_mean_MPa.toFixed(2)} MPa</span> <small class="eq-note">(Limit: ${res.mode1Limit_MPa ? res.mode1Limit_MPa.toFixed(1) : '—'} MPa)</small></span>
+        <span class="math"><i>p</i><sub>plate</sub> = ${ffrac(`<i>F</i><sub>skate,pk</sub>`, `<i>B</i><sub>eff</sub> &middot; <i>L</i><sub>c</sub>`)} = ${ffrac(`${(res.peakSkateLoad_kN * 1000).toFixed(0)} N`, `${res.Beff.toFixed(0)} &times; ${Math.min(inputs.L_plate, Math.max(govUnit.chassisL, res.B_code_min || 0)).toFixed(0)} mm²`)} = <span class="eq-res ${passCls(res.isMode1Pass)}">${res.contactPressure_mean_MPa.toFixed(2)} MPa</span> <small class="eq-note">(Limit: ${lim1Str})</small></span>
         <span class="eq-num"><span class="eq-card-ref">Card 4</span>(2.3)</span>
       </div>`;
   } else {
     const secNote = secUnit
-      ? `<br><small class="eq-note">Secondary (${secLabel}, Lw=${secUnit.width} mm): A<sub>Hertz</sub>=${secUnit.hertzStatic.area_mm2.toFixed(0)}→${secUnit.hertz.area_mm2.toFixed(0)} mm² &rArr; <b>${secUnit.hertzStatic.p_mean.toFixed(2)}</b> (Stat) / <b>${secUnit.hertz.p_mean.toFixed(2)}</b> (Peak) / <b>${(secUnit.hertz.p_mean * res.gammaULS).toFixed(2)} MPa</b> (1.6&times;)</small>`
+      ? `<br><small class="eq-note">Secondary (${secLabel}, Lw=${secUnit.width} mm): A<sub>Hertz</sub>=${secUnit.hertzStatic.area_mm2.toFixed(0)}→${secUnit.hertz.area_mm2.toFixed(0)} mm² &rArr; <b>${secUnit.hertzStatic.p_mean.toFixed(2)}</b> (Stat) / <b>${secUnit.hertz.p_mean.toFixed(2)}</b> (Peak) / <b>${(secUnit.hertz.p_mean * res.gammaULS).toFixed(2)} MPa</b> (${res.gammaULS.toFixed(2)}&times;)</small>`
       : '';
     hertzContactRow = `
       <div class="eq-row">
         <span class="math"><b>Hertz (${govLabel}, R=${govR} mm, L<sub>w</sub>=${govLw} mm):</b><br>
         <i>b</i><sub>pk</sub> = ${fradic(ffrac(`4 &middot; ${govFpkN} &middot; ${govR}`, `&pi; &middot; ${govLw} &middot; ${hzPeak.E_star.toFixed(2)}`))} = <b>${hzPeak.b_mm.toFixed(2)} mm</b>, &nbsp; <i>A</i><sub>Hertz</sub> = 2<i>bL</i><sub>w</sub> = <b>${hzPeak.area_mm2.toFixed(1)} mm²</b> <small class="eq-note">(Stat A: ${hzStat.area_mm2.toFixed(1)} mm²)</small><br>
-        <i>P</i><sub>mean</sub> = <b>${hzStat.p_mean.toFixed(2)}</b> (Stat) / <b>${hzPeak.p_mean.toFixed(2)} MPa</b> (Peak) &rArr; 1.6&times;<i>P</i><sub>mean</sub> = <span class="eq-res ${passCls(res.isMode1Pass)}">${res.contactPressure_uls_MPa.toFixed(2)} MPa</span> &le; 0.6<i>f</i><sub>cu</sub> (18.0 MPa)${secNote}</span>
+        <i>P</i><sub>mean</sub> = <b>${hzStat.p_mean.toFixed(2)}</b> (Stat) / <span class="eq-res ${passCls(res.isMode1Pass)}">${hzPeak.p_mean.toFixed(2)} MPa</span> (Peak &le; ${dryLimLabel} = ${lim1Str}) &rArr; ${res.gammaULS.toFixed(2)}&times;<i>P</i><sub>mean</sub> = <b>${res.contactPressure_uls_MPa.toFixed(2)} MPa</b> &le; ${ulsLimLabel} (${ulsLim1Str})${secNote}</span>
         <span class="eq-num"><span class="eq-card-ref">Card 4</span>(2.3a)</span>
       </div>
       <div class="eq-row">
-        <span class="math"><b>Rigid Patch Check (${res.rigidPatchW_mm}&times;${res.rigidPatchL_mm} = ${res.rigidPatchArea_mm2} mm²):</b> <i>p</i><sub>ult</sub> = ${ffrac(`${res.gammaULS.toFixed(2)} &times; ${(res.maxWheelLoad_kN * 1000).toFixed(0)} N`, `${res.rigidPatchArea_mm2} mm²`)} = <span class="eq-res ${passCls(res.rigidPatch_uls_MPa <= (res.mode1Limit_MPa || 12.0))}">${res.rigidPatch_uls_MPa.toFixed(2)} MPa</span> &le; 0.4<i>f</i><sub>cu</sub> (${(res.mode1Limit_MPa || 12.0).toFixed(1)} MPa)</span>
+        <span class="math"><b>Rigid Patch Check (${res.rigidPatchW_mm}&times;${res.rigidPatchL_mm} = ${res.rigidPatchArea_mm2} mm²):</b> <i>p</i><sub>ult</sub> = ${ffrac(`${res.gammaULS.toFixed(2)} &times; ${(res.maxWheelLoad_kN * 1000).toFixed(0)} N`, `${res.rigidPatchArea_mm2} mm²`)} = <span class="eq-res ${res.mode1Limit_MPa != null ? passCls(res.rigidPatch_uls_MPa <= res.mode1Limit_MPa) : ''}">${res.rigidPatch_uls_MPa.toFixed(2)} MPa</span> &le; ${lim1Str}</span>
         <span class="eq-num">(2.3b)</span>
       </div>`;
   }
 
-  // Block 3 values (BS 8110-1 Cl. 3.7.7 Loaded Face + 1.5d Perimeter + Qk reference)
+  // Block 3 values (BS 8110-1 Cl. 3.7.7 / EC2 Cl. 6.4 Loaded Face + Control Perimeter + Qk ref)
   const p = res.punch;
   const dEff = res.effectiveDSlab ? res.effectiveDSlab.toFixed(0) : '—';
   const vEdkN = (res.F_ult_wheel_N / 1000).toFixed(2);
-  const punchFormula = p.code === 'EC2'
+  const punchFormula = isEc2
     ? `<i>u</i><sub>1</sub> = <i>u</i><sub>0</sub> + 4&pi;<i>d</i> = ${p.u0_mm.toFixed(0)} + 4&pi;(${dEff}) = <b>${p.u1_mm ? p.u1_mm.toFixed(1) : '—'} mm</b>`
     : `<i>u</i> = <i>u</i><sub>0</sub> + 12<i>d</i><sub>v</sub> = ${p.u0_mm.toFixed(0)} + 12(${dEff}) = <b>${p.u1_mm ? p.u1_mm.toFixed(0) : '—'} mm</b>`;
-  const ovlTxt = res.v_overlap_MPa != null
-    ? `, &nbsp; Adjacent 2-wh Overlap (u=${res.u_overlap_mm} mm): <b>${res.v_overlap_MPa.toFixed(3)} MPa</b> &le; 0.5<i>v</i><sub>c</sub> (${res.halfVc_MPa.toFixed(2)})`
+  const perimLimLabel = isEc2 ? '<i>v</i><sub>Rd,c</sub>' : '0.5<i>v</i><sub>c</sub>';
+  const perimLimVal = res.perimLimit_MPa != null ? `${res.perimLimit_MPa.toFixed(2)} MPa` : 'Pending Rebar/Grade';
+  const ovlTxt = (res.v_overlap_MPa != null && !inputs.plateEnabled && res.perimLimit_MPa != null)
+    ? `, &nbsp; Adjacent 2-wh Overlap (u=${res.u_overlap_mm} mm): <b>${res.v_overlap_MPa.toFixed(3)} MPa</b> &le; ${perimLimLabel} (${res.perimLimit_MPa.toFixed(2)})`
     : '';
-  const punchStress = p.v_Ed_1 != null
-    ? `<i>v</i><sub>1.5d</sub> = ${ffrac(`${res.F_ult_wheel_N.toFixed(0)} N`, `${p.u1_mm.toFixed(0)} &times; ${dEff}`)} = <span class="eq-res ${passCls(res.isMode2PerimPass)}">${p.v_Ed_1.toFixed(3)} MPa</span> &le; <i>v</i><sub>c</sub> = <b>${p.v_Rd_c ? p.v_Rd_c.toFixed(2) : '0.59'} MPa</b>${ovlTxt}`
-    : `Pending slab <i>h</i>`;
+  const punchStress = (!res.hasHSlab)
+    ? `Pending slab thickness <i>h</i>`
+    : (p.v_Ed_1 != null && p.u1_mm != null)
+      ? `<i>v</i><sub>${perimLbl}</sub> = ${ffrac(`${res.F_ult_wheel_N.toFixed(0)} N`, `${p.u1_mm.toFixed(0)} &times; ${dEff}`)} = <span class="eq-res ${passCls(res.isMode2PerimPass)}">${p.v_Ed_1.toFixed(3)} MPa</span> &le; ${perimLimLabel} (${perimLimVal})${ovlTxt}`
+      : `Pending slab depth`;
+  const faceMaxLimStr = p.v_Rd_max != null ? `${p.v_Rd_max.toFixed(2)} MPa` : 'Pending Grade';
+  const faceFormulaStr = isEc2 ? '<i>v</i><sub>Rd,max</sub>' : '0.8&radic;<i>f</i><sub>cu</sub>';
 
-  // Block 4 values (Mode 3 BS 8110 / 45° SFD/BMD + 1.4 DL + 1.6 LL + BRC B7 + Spreader Plate)
+  // Block 4 values (Mode 3 + Flexure Rebar Check)
   let mode3Rows;
   if (res.hasSpanL && res.beam) {
     const b = res.beam;
     const L = inputs.spanL;
-    const loadList = b.activeLoads
-      .map((ld) => `${ld.id} @ ${ld.x_m.toFixed(2)}m (b<sub>e</sub>=${ld.be_m.toFixed(2)}m): ${ffrac(`${ld.P_kN.toFixed(2)}`, `${ld.be_m.toFixed(2)}`)} = <b>${ld.pEff_kNm.toFixed(2)} kN/m</b>`)
-      .join(' &nbsp;|&nbsp; ');
-    const sumPeffExpr = b.activeLoads.map((ld) => ld.pEff_kNm.toFixed(2)).join(' + ');
+    const loadList = b.activeLoads.length > 0
+      ? b.activeLoads.map((ld) => `${ld.id} @ ${ld.x_m.toFixed(2)}m (b<sub>e</sub>=${ld.be_m.toFixed(2)}m): ${ffrac(`${ld.P_kN.toFixed(2)}`, `${ld.be_m.toFixed(2)}`)} = <b>${ld.pEff_kNm.toFixed(2)} kN/m</b>`).join(' &nbsp;|&nbsp; ')
+      : '<small class="eq-note">No loads fall inside clear span (0, L)</small>';
+    const omitNote = (b.omittedLoads && b.omittedLoads.length > 0)
+      ? `<br><small class="eq-note">Note: ${b.omittedLoads.length} outer axle(s) lie outside clear span L = ${L.toFixed(2)} m and fall on adjacent bay(s).</small>`
+      : '';
+    const sumPeffExpr = b.activeLoads.length > 0
+      ? b.activeLoads.map((ld) => ld.pEff_kNm.toFixed(2)).join(' + ')
+      : '0';
 
     const leftKnots = b.knotMoments.filter((k) => k.x_m < b.x_Mmax_m - 1e-5);
     let momentSub = `${b.RA_kNm.toFixed(2)}(${b.x_Mmax_m.toFixed(2)})`;
-    let momentParts = `${(b.RA_kNm * b.x_Mmax_m).toFixed(2)}`;
     if (leftKnots.length > 0) {
       leftKnots.forEach((lk) => {
-        const dx = b.x_Mmax_m - lk.x_m;
         momentSub += ` &minus; ${lk.pEff_kNm.toFixed(2)}(${b.x_Mmax_m.toFixed(2)} &minus; ${lk.x_m.toFixed(2)})`;
-        momentParts += ` &minus; ${(lk.pEff_kNm * dx).toFixed(2)}`;
       });
     }
 
-    const mDesEq = isPe
-      ? `<i>M</i><sub>des,PE</sub> (FEA 2-way plate) = <span class="eq-res ${passCls(res.isMode3MomentPass)}">${res.M_des_kNm.toFixed(2)} kNm/m</span>`
-      : `<i>M</i><sub>des</sub> = 1.4<i>M</i><sub>DL</sub> + 1.6<i>M</i><sub>LL</sub> = 1.4(${res.M_DL_kNm.toFixed(2)}) + 1.6(${b.M_max_kNm.toFixed(2)}) = <span class="eq-res ${passCls(res.isMode3MomentPass)}">${res.M_des_kNm.toFixed(2)} kNm/m</span>`;
+    const dlRow = (res.hasHSlab && res.w_DL_kPa !== null && res.M_DL_kNm !== null)
+      ? `<i>w</i><sub>DL</sub> = <b>${res.w_DL_kPa.toFixed(2)} kN/m²</b> &rArr; <i>M</i><sub>DL</sub> = ${ffrac(`${res.w_DL_kPa.toFixed(2)} &times; ${L.toFixed(2)}<sup>2</sup>`, `8`)} = <b>${res.M_DL_kNm.toFixed(2)} kNm/m</b>, &nbsp; `
+      : `<i>w</i><sub>DL</sub> = <small class="eq-note">Pending h</small>, &nbsp; `;
+
+    let ulsRebarRow;
+    if (!res.hasHSlab || res.M_des_kNm === null) {
+      ulsRebarRow = `<div class="eq-row"><span class="math"><small class="eq-note">Enter Slab Thickness <i>h</i> and Rebar Area <i>A</i><sub>s,prov</sub> to evaluate ULS <i>M</i><sub>des</sub> &le; <i>M</i><sub>ult</sub>.</small></span><span class="eq-num"><span class="eq-card-ref">Card 6</span>(4.4)</span></div>`;
+    } else {
+      const mDesEq = res.peFeaUsed
+        ? `<i>M</i><sub>des,PE</sub> (FEA 2-way plate benchmark) = <span class="eq-res ${passCls(res.isMode3MomentPass)}">${res.M_des_kNm.toFixed(2)} kNm/m</span>`
+        : `<i>M</i><sub>des</sub> = ${res.gammaDL.toFixed(2)}<i>M</i><sub>DL</sub> + ${res.gammaLL.toFixed(2)}<i>M</i><sub>LL</sub> = ${res.gammaDL.toFixed(2)}(${res.M_DL_kNm.toFixed(2)}) + ${res.gammaLL.toFixed(2)}(${b.M_max_kNm.toFixed(2)}) = <span class="eq-res ${passCls(res.isMode3MomentPass)}">${res.M_des_kNm.toFixed(2)} kNm/m</span>`;
+      const mUltPart = (res.M_ult_kNm !== null && res.zMax_mm !== null && res.asProv_mm2_m !== null)
+        ? ` &le; <i>M</i><sub>ult</sub> = 0.87(${res.fy_MPa.toFixed(0)})(${res.asProv_mm2_m.toFixed(0)})(${res.zMax_mm.toFixed(1)}) = <b>${res.M_ult_kNm.toFixed(2)} kNm/m</b>`
+        : ` <small class="eq-note">(Enter Rebar Area A<sub>s,prov</sub> for M<sub>ult</sub>)</small>`;
+      const rebarLine = (res.K_flex !== null && res.z_flex_mm !== null && res.As_req_mm2_m !== null && res.dFlex_mm !== null && res.asProv_mm2_m !== null)
+        ? `<br><b>Rebar Check (d=${res.dFlex_mm.toFixed(1)} mm):</b> <i>K</i> = ${res.K_flex.toFixed(4)}, &nbsp; <i>z</i> = ${res.z_flex_mm.toFixed(1)} mm, &nbsp; <i>A</i><sub>s,req</sub> = ${ffrac(`${res.M_des_kNm.toFixed(2)} &times; 10<sup>6</sup>`, `0.87 &times; ${res.fy_MPa.toFixed(0)} &times; ${res.z_flex_mm.toFixed(1)}`)} = <span class="eq-res ${passCls(res.isMode3RebarPass)}">${res.As_req_mm2_m.toFixed(1)} mm²/m</span> &le; ${res.asProv_mm2_m.toFixed(0)} mm²/m`
+        : (res.K_flex === null ? `<br><small class="eq-note">Select Concrete Grade for K / A<sub>s,req</sub> check.</small>` : '');
+      ulsRebarRow = `
+        <div class="eq-row">
+          <span class="math">${mDesEq}${mUltPart}${rebarLine}</span>
+          <span class="eq-num"><span class="eq-card-ref">Card 6</span>(4.4)</span>
+        </div>`;
+    }
 
     mode3Rows = `
       <div class="eq-row">
-        <span class="math"><i>w</i><sub>DL</sub> = <b>${res.w_DL_kPa.toFixed(2)} kN/m²</b> &rArr; <i>M</i><sub>DL</sub> = ${ffrac(`${res.w_DL_kPa.toFixed(2)} &times; ${L.toFixed(2)}<sup>2</sup>`, `8`)} = <b>${res.M_DL_kNm.toFixed(2)} kNm/m</b>, &nbsp; <i>M</i><sub>ref</sub> = <b>${res.M_UDL_benchmark.toFixed(2)} kNm/m</b>, &nbsp; <i>V</i><sub>ref</sub> = <b>${res.V_UDL_benchmark.toFixed(2)} kN/m</b></span>
+        <span class="math">${dlRow}<i>M</i><sub>ref</sub> = <b>${res.M_UDL_benchmark.toFixed(2)} kNm/m</b>, &nbsp; <i>V</i><sub>ref</sub> = <b>${res.V_UDL_benchmark.toFixed(2)} kN/m</b></span>
         <span class="eq-num">(4.1)</span>
       </div>
       <div class="eq-row">
-        <span class="math"><b>Strip Loads (${res.bendingOrientation}):</b> ${loadList}</span>
+        <span class="math"><b>Strip Loads (${res.bendingOrientation}):</b> ${loadList}${omitNote}</span>
         <span class="eq-num">(4.2)</span>
       </div>
       <div class="eq-row">
         <span class="math"><i>V</i><sub>LL</sub> = ${ffrac(sumPeffExpr, `2`)} = <span class="eq-res ${passCls(res.isMode3ShearPass)}">${b.V_max_kNm.toFixed(2)} kN/m</span>, &nbsp; <i>M</i><sub>LL</sub>(<i>x</i>=${b.x_Mmax_m.toFixed(2)}m) = ${momentSub} = <b>${b.M_max_kNm.toFixed(2)} kNm/m</b></span>
         <span class="eq-num">(4.3)</span>
       </div>
-      <div class="eq-row">
-        <span class="math">${mDesEq} &le; <i>M</i><sub>ult</sub> = 0.87(460)(${res.asProv_mm2_m})(${res.zMax_mm.toFixed(1)}) = <b>${res.M_ult_kNm.toFixed(2)} kNm/m</b><br>
-        <b>BRC Mesh B7 (d=${res.dFlex_mm.toFixed(1)} mm):</b> <i>K</i> = ${res.K_flex.toFixed(4)}, &nbsp; <i>z</i> = ${res.z_flex_mm.toFixed(1)} mm, &nbsp; <i>A</i><sub>s,req</sub> = ${ffrac(`${res.M_des_kNm.toFixed(2)} &times; 10<sup>6</sup>`, `0.87 &times; 460 &times; ${res.z_flex_mm.toFixed(1)}`)} = <span class="eq-res ${passCls(res.isMode3RebarPass)}">${res.As_req_mm2_m.toFixed(1)} mm²/m</span> &le; ${res.asProv_mm2_m} mm²/m</span>
-        <span class="eq-num"><span class="eq-card-ref">Card 6</span>(4.4)</span>
-      </div>`;
+      ${ulsRebarRow}`;
   } else {
     mode3Rows = `
       <div class="eq-row">
-        <span class="math"><i>M</i><sub>ref</sub> = ${ffrac(`<i>w</i> <i>L</i><sup>2</sup>`, `8`)}, &nbsp; <i>V</i><sub>ref</sub> = ${ffrac(`<i>w</i> <i>L</i>`, `2`)} &nbsp; &mdash; <small class="eq-note">Enter S2 Span L to compute live SFD, BMD &amp; BRC B7 check</small></span>
+        <span class="math"><i>M</i><sub>ref</sub> = ${ffrac(`<i>w</i> <i>L</i><sup>2</sup>`, `8`)}, &nbsp; <i>V</i><sub>ref</sub> = ${ffrac(`<i>w</i> <i>L</i>`, `2`)} &nbsp; &mdash; <small class="eq-note">Enter Span L to compute live SFD, BMD &amp; Rebar check</small></span>
         <span class="eq-num"><span class="eq-card-ref">Card 6</span>(4.1)</span>
       </div>`;
   }
@@ -944,52 +980,76 @@ export function renderAmrFormulaSteps(container, inputs, res) {
          <span class="eq-num"><span class="eq-card-ref">Card 8</span>(4.5)</span>
        </div>`;
 
-  // Block 5 values (Serviceability Deflection BS 8110-1 Part 2)
+  // Block 5 values (Serviceability Deflection)
   let deflRows;
-  if (res.deflection) {
+  if (res.deflection && inputs.hSlab) {
     const df = res.deflection;
+    const ecEq = isEc2
+      ? `<i>E</i><sub>cm</sub> = 22((<i>f</i><sub>ck</sub>+8)/10)<sup>0.3</sup> = <b>${(df.Ec_MPa / 1000).toFixed(1)} GPa</b>`
+      : `<i>E</i><sub>c</sub> = 20+0.2<i>f</i><sub>cu</sub> = <b>${(df.Ec_MPa / 1000).toFixed(1)} GPa</b>`;
+    const crackNote = df.isYielded
+      ? `<br><span class="eq-res fail">Warning: M_des (${res.M_des_kNm.toFixed(2)}) &gt; M_ult (${res.M_ult_kNm.toFixed(2)} kNm/m) — slab yields before uncracked deflection applies.</span>`
+      : df.isCrackedNote
+        ? `<br><small class="eq-note">Note: Service M_ser (${df.M_ser_kNm.toFixed(2)} kNm/m) &gt; M_cr (${df.M_cr_kNm.toFixed(2)} kNm/m); verify cracked stiffness &amp; crack width if critical.</small>`
+        : '';
     deflRows = `
       <div class="eq-row">
-        <span class="math"><i>E</i><sub>c</sub> = 20+0.2<i>f</i><sub>cu</sub> = <b>${(df.Ec_MPa / 1000).toFixed(1)} GPa</b>, &nbsp; <i>I</i> = ${ffrac(`1000 &times; ${inputs.hSlab}<sup>3</sup>`, `12`)} = <b>${(df.I_mm4 / 1e8).toFixed(2)}&times;10<sup>8</sup> mm<sup>4</sup></b> &rArr; <i>EI</i> = <b>${df.EI_kNm2.toFixed(1)} kNm²/m</b></span>
+        <span class="math">${ecEq}, &nbsp; <i>I</i> = ${ffrac(`1000 &times; ${inputs.hSlab}<sup>3</sup>`, `12`)} = <b>${(df.I_mm4 / 1e8).toFixed(2)}&times;10<sup>8</sup> mm<sup>4</sup></b> &rArr; <i>EI</i> = <b>${df.EI_kNm2.toFixed(1)} kNm²/m</b></span>
         <span class="eq-num">(5.1)</span>
       </div>
       <div class="eq-row">
-        <span class="math">&delta;<sub>DL</sub> = <b>${df.delta_DL_mm.toFixed(2)} mm</b>, &nbsp; &delta;<sub>LL</sub> = <span class="eq-res ${passCls(df.isLLPass)}">${df.delta_LL_mm.toFixed(2)} mm</span> &le; <i>L</i>/500 (${df.limitLL_mm.toFixed(2)}), &nbsp; &delta;<sub>tot</sub> = <span class="eq-res ${passCls(df.isTotalPass)}">${df.delta_total_mm.toFixed(2)} mm</span> &le; <i>L</i>/250 (${df.limitTotal_mm.toFixed(2)})</span>
-        <span class="eq-num"><span class="eq-card-ref">Card 10</span>(5.2)</span>
+        <span class="math">&delta;<sub>DL</sub> = <b>${df.delta_DL_mm.toFixed(2)} mm</b>, &nbsp; &delta;<sub>LL</sub> = <span class="eq-res ${passCls(df.isLLPass)}">${df.delta_LL_mm.toFixed(2)} mm</span> &le; <i>L</i>/500 (${df.limitLL_mm.toFixed(2)}), &nbsp; &delta;<sub>tot</sub> = <span class="eq-res ${passCls(df.isTotalPass)}">${df.delta_total_mm.toFixed(2)} mm</span> &le; <i>L</i>/250 (${df.limitTotal_mm.toFixed(2)})${crackNote}</span>
+        <span class="eq-num"><span class="eq-card-ref">Card 9</span>(5.2)</span>
       </div>`;
   } else {
     deflRows = `
       <div class="eq-row">
-        <span class="math">&delta;<sub>LL</sub> &le; <i>L</i>/500, &nbsp; &delta;<sub>tot</sub> &le; <i>L</i>/250 &mdash; <small class="eq-note">Enter S2 Span L to compute slab deflection</small></span>
-        <span class="eq-num"><span class="eq-card-ref">Card 10</span>(5.1)</span>
+        <span class="math">&delta;<sub>LL</sub> &le; <i>L</i>/500, &nbsp; &delta;<sub>tot</sub> &le; <i>L</i>/250 &mdash; <small class="eq-note">Enter Slab Thickness <i>h</i>, Concrete Grade, and Span <i>L</i> to compute slab deflection</small></span>
+        <span class="eq-num"><span class="eq-card-ref">Card 9</span>(5.1)</span>
       </div>`;
   }
 
   const activeWeight_kN = isPe ? res.peData.totalLoad_kN : res.grossWeight_kN;
+  const udlFormulaRow = (res.useOverallActive && res.overallArea_m2 != null)
+    ? `<div class="eq-row">
+         <span class="math"><b>Overall Envelope:</b> ${ffrac(`${activeWeight_kN.toFixed(2)} kN`, `${res.overallArea_m2.toFixed(2)} m²`)} = <span class="eq-res ${passCls(res.isOverallUdlPass)}">${res.overallUdl_kPa.toFixed(2)} kN/m²</span> &le; ${res.udlLimit_kPa.toFixed(2)} kN/m² <small class="eq-note">(Skid ${res.plat.area.toFixed(2)} m²: ${res.udl_kPa.toFixed(2)} kN/m²)</small></span>
+         <span class="eq-num"><span class="eq-card-ref">Card 7</span>(1.2)</span>
+       </div>`
+    : `<div class="eq-row">
+         <span class="math"><b>Platform UDL:</b> ${ffrac(`${activeWeight_kN.toFixed(2)} kN`, `${res.plat.length.toFixed(2)} &times; ${res.plat.width.toFixed(2)} m`)} = ${ffrac(`${activeWeight_kN.toFixed(2)}`, `${res.plat.area.toFixed(2)}`)} = <span class="eq-res ${passCls(res.isSkidUdlPass)}">${res.udl_kPa.toFixed(2)} kN/m²</span> &le; ${res.udlLimit_kPa.toFixed(2)} kN/m²</span>
+         <span class="eq-num"><span class="eq-card-ref">Card 7</span>(1.2)</span>
+       </div>`;
+
+  const codeTitle = isEc2 ? 'EN 1992-1-1 (Eurocode 2)' : 'BS 8110-1:1997';
+  const peHeaderRef = res.calcModel === 'pe' ? ' · PE J2-ANA-1-1' : res.calcModel === 'report' ? ' · Eval rev.00.1' : '';
+  const peNoteRow = res.peNote
+    ? `<div class="eq-row"><span class="math"><small class="eq-note">${res.peNote}</small></span><span class="eq-num">Note</span></div>`
+    : '';
+  const shearLoadPrint = (inputs.plateEnabled && res.isRigid)
+    ? res.peakSkateLoad_kN
+    : (isPe ? res.peData.govWheelPeak_kN : (res.calcModel === 'general' ? Math.max(res.maxForkLoad_kN || 0, res.maxWheelLoad_kN || 0) : res.maxWheelLoad_kN));
 
   container.innerHTML = `
     <article class="formula-block">
       <div class="formula-head">
-        <strong>1. Load Accumulation, PNM Footprint UDL &amp; 3-Point Rocking</strong>
-        <span class="std-ref">MS EN 1991-1-1 Cat. E1 · Eval rev.00.1 · PE J2-ANA-1-1</span>
+        <strong>1. Load Accumulation, Platform UDL &amp; 3-Point Rocking</strong>
+        <span class="std-ref">EN 1991-1-1 §6.3 · TR34${peHeaderRef}</span>
       </div>
       <div class="eq-card">
         <div class="eq-row">
           <span class="math"><i>M</i><sub>gross</sub> = ${grossExpr} = <span class="eq-res">${res.grossMass.toLocaleString()} kg</span> &rArr; <i>W</i><sub>gross</sub> = ${ffrac(`${res.grossMass} &times; 9.81`, `1000`)} = <span class="eq-res">${res.grossWeight_kN.toFixed(2)} kN</span></span>
           <span class="eq-num">(1.1)</span>
         </div>
-        <div class="eq-row">
-          <span class="math"><b>PNM Overall:</b> ${ffrac(`${activeWeight_kN.toFixed(2)} kN`, `${res.overallArea_m2.toFixed(2)} m²`)} = <span class="eq-res ${passCls(res.isOverallUdlPass)}">${res.overallUdl_kPa.toFixed(2)} kN/m²</span> &le; 7.50 kN/m² <small class="eq-note">(Skid ${res.plat.area.toFixed(2)} m²: ${res.udl_kPa.toFixed(2)} kN/m²)</small></span>
-          <span class="eq-num"><span class="eq-card-ref">Card 7</span>(1.2)</span>
-        </div>
+        ${udlFormulaRow}
         ${eq13_14}
+        ${peNoteRow}
       </div>
     </article>
 
     <article class="formula-block">
       <div class="formula-head">
         <strong>2. Mode 1 — Surface Bearing Pressure (Gent + Hertz &amp; Rigid Patch)</strong>
-        <span class="std-ref">Gent (1958) · BS 8110-1 (0.4·fcu = 12.0 / 0.6·fcu = 18.0 MPa)</span>
+        <span class="std-ref">Gent (1958) · ${codeTitle} (Dry Limit: ${lim1Str} / ULS: ${ulsLim1Str})</span>
       </div>
       <div class="eq-card">
         ${gentRow}
@@ -999,16 +1059,16 @@ export function renderAmrFormulaSteps(container, inputs, res) {
 
     <article class="formula-block">
       <div class="formula-head">
-        <strong>3. Mode 2 — Punching Shear (BS 8110-1 Cl. 3.7.7) &amp; Q<sub>k</sub> Ref</strong>
-        <span class="std-ref">BS 8110-1 Cl. 3.7.7 (d<sub>v</sub> = 130 mm) · EN 1991-1-1 Q<sub>k</sub></span>
+        <strong>3. Mode 2 — Punching Shear (${codeTitle}) &amp; Q<sub>k</sub> Ref</strong>
+        <span class="std-ref">${isEc2 ? 'EC2 Cl. 6.4 (2.0d)' : 'BS 8110-1 Cl. 3.7.7 (1.5d)'} · d<sub>v</sub> = ${dEff} mm · EN 1991-1-1 Q<sub>k</sub></span>
       </div>
       <div class="eq-card">
         <div class="eq-row">
-          <span class="math"><b>Check 1 (Face):</b> <i>V</i><sub>ult</sub> = ${res.gammaULS.toFixed(2)}(${res.plateEnabled && res.isRigid ? res.peakSkateLoad_kN.toFixed(2) : res.maxWheelLoad_kN.toFixed(2)}) = <b>${vEdkN} kN</b>, &nbsp; <i>v</i><sub>face</sub> = ${ffrac(`${res.F_ult_wheel_N.toFixed(0)} N`, `${res.P_face_mm.toFixed(0)} &times; ${dEff}`)} = <span class="eq-res ${passCls(res.isMode2FacePass)}">${res.v_face_MPa ? res.v_face_MPa.toFixed(2) : '—'} MPa</span> &le; 0.8&radic;<i>f</i><sub>cu</sub> (4.38 MPa)</span>
+          <span class="math"><b>Check 1 (Face):</b> <i>V</i><sub>ult</sub> = ${res.gammaULS.toFixed(2)}(${shearLoadPrint.toFixed(2)}) = <b>${vEdkN} kN</b>, &nbsp; <i>v</i><sub>face</sub> = ${res.hasHSlab ? `${ffrac(`${res.F_ult_wheel_N.toFixed(0)} N`, `${res.P_face_mm.toFixed(0)} &times; ${dEff}`)} = <span class="eq-res ${passCls(res.isMode2FacePass)}">${res.v_face_MPa ? res.v_face_MPa.toFixed(2) : '—'} MPa</span> &le; ${faceFormulaStr} (${faceMaxLimStr})` : 'Pending h'}</span>
           <span class="eq-num">(3.1)</span>
         </div>
         <div class="eq-row">
-          <span class="math"><b>Check 2 (1.5<i>d</i> = ${(1.5 * (res.effectiveDSlab || 130)).toFixed(0)} mm):</b> ${punchFormula}, &nbsp; ${punchStress}</span>
+          <span class="math"><b>Check 2 (${perimLbl} = ${res.effectiveDSlab ? ((isEc2 ? 2 : 1.5) * res.effectiveDSlab).toFixed(0) : '—'} mm):</b> ${punchFormula}, &nbsp; ${punchStress}</span>
           <span class="eq-num"><span class="eq-card-ref">Card 5</span>(3.2)</span>
         </div>
         <div class="eq-row">
@@ -1020,8 +1080,8 @@ export function renderAmrFormulaSteps(container, inputs, res) {
 
     <article class="formula-block">
       <div class="formula-head">
-        <strong>4. Mode 3 — Strip Width b<sub>e</sub>, ULS Flexure (BRC B7) &amp; Spreader Plate</strong>
-        <span class="std-ref">BS 8110-1 Cl. 3.5.2.2 · BRC Mesh B7 (385 mm²/m) · AISC DG1</span>
+        <strong>4. Mode 3 — Strip Width b<sub>e</sub>, ULS Flexure &amp; Spreader Plate</strong>
+        <span class="std-ref">${codeTitle} Cl. 3.5.2.2 · As,prov = ${res.asProv_mm2_m != null ? `${res.asProv_mm2_m.toFixed(0)} mm²/m` : 'Pending'} · AISC DG1</span>
       </div>
       <div class="eq-card">
         ${mode3Rows}
@@ -1031,8 +1091,8 @@ export function renderAmrFormulaSteps(container, inputs, res) {
 
     <article class="formula-block">
       <div class="formula-head">
-        <strong>5. Serviceability Deflection Check (BS 8110-1 Part 2)</strong>
-        <span class="std-ref">BS 8110-1 Pt. 2 · L/500 (LL) &amp; L/250 (Total)</span>
+        <strong>5. Serviceability Deflection Check (${codeTitle})</strong>
+        <span class="std-ref">${codeTitle} · L/500 (LL) &amp; L/250 (Total)</span>
       </div>
       <div class="eq-card">
         ${deflRows}

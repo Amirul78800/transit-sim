@@ -1,10 +1,10 @@
-import { CASTER_PRESETS } from './data.js?v=12';
-import { runMobileBaseCalculations } from './physics.js?v=12';
-import { renderCasterLoadTree, drawFrontElevation, drawCasterTopPlan } from './renderer.js?v=12';
+import { APP_VERSION, CASTER_PRESETS } from './data.js?v=20';
+import { runMobileBaseCalculations } from './physics.js?v=20';
+import { renderCasterLoadTree, drawFrontElevation, drawCasterTopPlan } from './renderer.js?v=20';
 import {
   optNum, initTheme, bindPresetGroup, setCardStatus,
   readSharedSlabInputs, updateSharedSlabOutputs
-} from './ui_common.js?v=12';
+} from './ui_common.js?v=20';
 
 let numCasters = 6;
 let wheelsPerCaster = 2; // 1=Single, 2=Twin-Wheel
@@ -36,11 +36,16 @@ const dom = {
   inputUdlLimit: document.getElementById('inputUdlLimit'),
   selectConcreteGrade: document.getElementById('selectConcreteGrade'),
   inputSlabDepth: document.getElementById('inputSlabDepth'),
+  inputCover: document.getElementById('inputCover'),
+  inputAsProv: document.getElementById('inputAsProv'),
+  inputFy: document.getElementById('inputFy'),
   inputRhoL: document.getElementById('inputRhoL'),
   inputSpanL: document.getElementById('inputSpanL'),
   inputFloorStress: document.getElementById('inputFloorStress'),
 
   lblHeaderSub: document.getElementById('lblHeaderSub'),
+  lblUdlTonHint: document.getElementById('lblUdlTonHint'),
+  printConfigSummary: document.getElementById('printConfigSummary'),
   lblSetupSummary: document.getElementById('lblSetupSummary'),
   lblCasterBias: document.getElementById('lblCasterBias'),
   lblCasterWeight: document.getElementById('lblCasterWeight'),
@@ -104,6 +109,11 @@ const dom = {
   subVerdict: document.getElementById('subVerdict'),
   badgeVerdict: document.getElementById('badgeVerdict'),
 
+  cardDeflection: document.getElementById('cardDeflection'),
+  valDeflection: document.getElementById('valDeflection'),
+  subDeflection: document.getElementById('subDeflection'),
+  badgeDeflection: document.getElementById('badgeDeflection'),
+
   lblTreeModeTag: document.getElementById('lblTreeModeTag'),
   treeBranchWrap: document.getElementById('treeBranchWrap'),
   lblFrontElevationSub: document.getElementById('lblFrontElevationSub'),
@@ -150,12 +160,16 @@ function bindEvents() {
     dom.inputPnmMass, dom.inputFrameMass,
     dom.checkPlateEnable, dom.inputPlateWidth, dom.inputPlateLength, dom.inputPlateThick,
     dom.selectPlateSteel, dom.inputUdlLimit, dom.selectConcreteGrade,
-    dom.inputSlabDepth, dom.inputRhoL, dom.inputSpanL, dom.inputFloorStress
-  ];
+    dom.inputSlabDepth, dom.inputCover, dom.inputAsProv, dom.inputFy,
+    dom.inputRhoL, dom.inputSpanL, dom.inputFloorStress
+  ].filter(Boolean);
 
   liveInputs.forEach((el) => el.addEventListener('input', () => {
-    if (el === dom.inputCasterDia || el === dom.inputCasterWidth) {
+    if (el === dom.inputCasterWeight || el === dom.inputCasterDia || el === dom.inputCasterWidth) {
       dom.selectCasterPreset.value = 'CUSTOM';
+    }
+    if (el === dom.inputAsProv) {
+      document.querySelectorAll('#btnGroupRebar .btn-preset').forEach((b) => b.classList.remove('active'));
     }
     if (el === dom.inputPlatL || el === dom.inputPlatW) {
       document.querySelectorAll('#btnGroupPlatform .btn-preset').forEach((b) => b.classList.remove('active'));
@@ -198,6 +212,7 @@ function bindEvents() {
   bindPresetGroup('#btnGroupSlab', (btn) => { dom.inputSlabDepth.value = btn.getAttribute('data-h'); update(); });
   bindPresetGroup('#btnGroupSpan', (btn) => { dom.inputSpanL.value = btn.getAttribute('data-span'); update(); });
   bindPresetGroup('#btnGroupStress', (btn) => { dom.inputFloorStress.value = btn.getAttribute('data-stress'); update(); });
+  bindPresetGroup('#btnGroupRebar', (btn) => { if (dom.inputAsProv) dom.inputAsProv.value = btn.getAttribute('data-as'); update(); });
 
   window.addEventListener('resize', () => requestAnimationFrame(() => {
     if (cachedInputs && cachedResults) renderCanvases(cachedInputs, cachedResults, getTheme() === 'dark');
@@ -301,6 +316,15 @@ function update() {
 
   renderCasterLoadTree(dom.treeBranchWrap, res);
   renderCanvases(inputs, res, isDark);
+
+  if (dom.printConfigSummary) {
+    const codeLabel = designCode === 'EC2' ? 'Eurocode 2 (2.0d)' : 'BS 8110-1 (1.5d)';
+    const gradeLabel = res.concrete ? res.concrete.name : 'Pending Grade';
+    const slabStr = res.hasHSlab ? `h=${inputs.hSlab} mm (c=${res.cover_mm})` : 'h=Pending';
+    const rebarStr = res.asProv_mm2_m != null ? `As=${res.asProv_mm2_m.toFixed(0)} mm²/m` : 'Rebar=Pending';
+    const spanStr = res.hasSpanL ? `L=${inputs.spanL.toFixed(2)} m` : 'Span=Pending';
+    dom.printConfigSummary.innerText = `v${APP_VERSION} · ${res.numCasters}-Caster ${wheelsPerCaster === 2 ? 'Twin-Wheel' : 'Single-Wheel'} · Code: ${codeLabel} · ${gradeLabel} · ${slabStr} · ${rebarStr} · ${spanStr} · Φ=${phiDynamic.toFixed(2)}`;
+  }
 }
 
 window.onload = () => {
